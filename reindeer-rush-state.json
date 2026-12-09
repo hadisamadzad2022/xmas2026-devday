@@ -1,0 +1,27 @@
+{
+  "players": [
+    {
+      "id": "80503a12-9d4f-4af5-8b04-2b2520f84ae4",
+      "wallet": 0,
+      "totalCandy": 0,
+      "achievements": [],
+      "purchases": [],
+      "bestSolo": null,
+      "name": "vp",
+      "avatar": "🎅",
+      "reindeer": "rudolph",
+      "connected": false
+    }
+  ],
+  "matches": [],
+  "tournament": {
+    "status": "waiting",
+    "champion": null,
+    "startedAt": null
+  },
+  "leaderboards": {
+    "solo": [],
+    "champions": [],
+    "kings": []
+  }
+}
