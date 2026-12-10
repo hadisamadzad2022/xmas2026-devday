@@ -5,10 +5,11 @@ A mobile-first 3D Christmas game: race reindeer, earn Gingerbread Coins, and dec
 ## Run locally
 
 ```powershell
+npm ci # One-time dependency setup
 npm run local
 ```
 
-The script installs dependencies and starts the game at `http://localhost:3000` with in-memory multiplayer and no Redis connection. Use separate browser profiles or devices for distinct racers. The host key for `/stage` is `local-test-only`. Shared standings reset when the server restarts; your tree and coins stay in your browser.
+`npm run local` starts the game at `http://localhost:3000` with in-memory multiplayer and no Redis connection. Use separate browser profiles or devices for distinct racers. The host key for `/stage` is `local-test-only`. Shared standings reset when the server restarts; your tree and coins stay in your browser.
 
 ## Deploy
 

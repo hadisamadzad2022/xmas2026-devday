@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "local": "npm ci && cross-env GAME_STORE=memory RACE_HOST_KEY=local-test-only npm run dev",
+    "local": "cross-env GAME_STORE=memory RACE_HOST_KEY=local-test-only npm run dev",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
