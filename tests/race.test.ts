@@ -41,6 +41,18 @@ describe("Frostpine Circuit", () => {
     expect(hard.checkpoints).toEqual([0]);
   });
 
+  it("lets a racer jump over a low obstacle", () => {
+    const sim = new RaceSimulation();
+    sim.lane = -1.2;
+    sim.progress = 46;
+    sim.speed = 18;
+    sim.jump();
+
+    for (let i = 0; i < 7; i++) sim.step(1 / 60, 0);
+    expect(sim.jumpHeight).toBeGreaterThan(0);
+    expect(sim.resets).toBe(0);
+  });
+
   it("resets a racer who stays off track instead of letting them advance", () => {
     const sim = new RaceSimulation();
     sim.lane = 5.5;

@@ -188,6 +188,8 @@ input, select {
 .steering button { min-height: 57px; border: 1px solid #5f948a; border-radius: 12px; background: #1b403f; color: var(--mint); font-size: 1.05rem; font-weight: 780; touch-action: none; user-select: none; }
 .steering button:active { background: var(--mint); color: #102d2c; }
 .steering-hint { align-self: center; text-align: center; color: var(--muted); font-size: .72rem; }
+.jump-button { min-height: 44px; padding-inline: .65rem; border: 1px solid #dbb85e; border-radius: 10px; background: #4f4027; color: #ffe5a3; font-weight: 800; touch-action: none; }
+.jump-button:active { background: #ffe5a3; color: #4f4027; }
 .canvas-message { position: absolute; inset: 0; display: grid; align-content: center; padding: 1rem; text-align: center; color: var(--muted); }
 
 .workshop-grid { display: grid; grid-template-columns: minmax(0,1.08fr) minmax(18rem,1fr); align-items: start; gap: .8rem; }

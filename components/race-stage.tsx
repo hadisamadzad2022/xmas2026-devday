@@ -30,6 +30,7 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
   const keys = useRef(new Set<string>());
   const touch = useRef(new Map<number, number>());
   const end = useRef(finish);
+  const jumpControl = useRef<(() => void) | null>(null);
   const [error, setError] = useState("");
   const [hud, setHud] = useState({ time: 0, progress: 0, coins: 0, stars: 0, count: 3, gates: 0, message: "" });
 
@@ -46,13 +47,20 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
     let ended = false;
     const held = keys.current, pointers = touch.current;
     const sound = new RaceSound();
+    jumpControl.current = () => { sim.jump(); sound.jump(); };
     void sound.unlock();
     const clear = () => { held.clear(); pointers.clear(); };
     const onDown = (event: KeyboardEvent) => {
-      if (event.code !== "ArrowLeft" && event.code !== "ArrowRight" && event.code !== "KeyA" && event.code !== "KeyD") return;
+      const isSteering = event.code === "ArrowLeft" || event.code === "ArrowRight" || event.code === "KeyA" || event.code === "KeyD";
+      const isJump = event.code === "ArrowUp" || event.code === "KeyW" || event.code === "Space";
+      if (!isSteering && !isJump) return;
       event.preventDefault();
       void sound.unlock();
-      held.add(event.code);
+      if (isJump) {
+        sim.jump();
+        sound.jump();
+      }
+      else held.add(event.code);
     };
     const onUp = (event: KeyboardEvent) => { held.delete(event.code); };
     const onPointerDown = () => { void sound.unlock(); };
@@ -156,6 +164,7 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
       observer?.disconnect();
       world?.dispose();
       sound.dispose();
+      jumpControl.current = null;
       clear();
       window.removeEventListener("keydown", onDown);
       window.removeEventListener("keyup", onUp);
@@ -205,7 +214,7 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
         <div className="steering">
           <button aria-label="Steer left" onPointerDown={(event) => hold(event, -1)} onPointerUp={release}
             onPointerCancel={release} onLostPointerCapture={release}>&larr; <span>Left</span></button>
-          <span className="steering-hint">Auto-run is on<br />Hold to steer</span>
+          <span className="steering-hint"><button className="jump-button" onPointerDown={() => jumpControl.current?.()} aria-label="Jump over an obstacle">Jump ↑</button></span>
           <button aria-label="Steer right" onPointerDown={(event) => hold(event, 1)} onPointerUp={release}
             onPointerCancel={release} onLostPointerCapture={release}><span>Right</span> &rarr;</button>
         </div>

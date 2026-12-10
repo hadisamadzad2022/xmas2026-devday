@@ -33,6 +33,13 @@ export class RaceSound {
     }
   }
 
+  jump() {
+    if (!this.context || !this.master) return;
+    [520, 660, 880].forEach((frequency, index) => {
+      window.setTimeout(() => this.tone(frequency, 0.008, 0.11, "triangle", 0.38), index * 38);
+    });
+  }
+
   countdown(value: number) {
     if (!this.context || !this.master) return;
     const frequency = value === 1 ? 784 : value === 2 ? 659 : 523;

@@ -179,7 +179,7 @@ export function createRaceWorld(canvas: HTMLCanvasElement, avatar: Avatar, oppon
     camera.position.z += (behind.z - camera.position.z) * ease;
     camera.position.y = 4.75;
     camera.setTarget(target.set(ahead.x, 0.9, ahead.z));
-    player.root.position.set(p.x, 0.05, p.z);
+    player.root.position.set(p.x, 0.05 + sim.jumpHeight, p.z);
     player.root.rotation.y = p.rotation;
     player.run(seconds, sim.speed / MAX_SPEED);
     prizes.forEach((node, i) => {

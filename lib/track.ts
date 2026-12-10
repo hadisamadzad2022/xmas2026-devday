@@ -75,13 +75,23 @@ export class RaceSimulation {
   collected = new Set<number>();
   feedback: Feedback | null = null;
   finished = false;
+  jumpHeight = 0;
+  private jumpTime = 0;
   private offTrack = 0;
   private recovery = 0;
+
+  jump() {
+    if (this.finished || this.jumpTime > 0) return;
+    this.jumpTime = 0.78;
+  }
 
   step(seconds: number, steering: number) {
     if (this.finished) return;
     this.feedback = null;
     this.recovery = Math.max(0, this.recovery - seconds);
+    this.jumpTime = Math.max(0, this.jumpTime - seconds);
+    const jumpProgress = 1 - this.jumpTime / 0.78;
+    this.jumpHeight = this.jumpTime > 0 ? Math.sin(jumpProgress * Math.PI) * 1.55 : 0;
     this.lane = Math.max(-MAX_LANE, Math.min(MAX_LANE, this.lane + steering * 9.8 * seconds));
     this.offTrack = Math.abs(this.lane) > ROAD_EDGE ? this.offTrack + seconds : 0;
     if (this.offTrack >= 1) {
@@ -96,6 +106,11 @@ export class RaceSimulation {
       const gap = Math.abs(this.lane - obstacle.lane);
       const width = obstacle.type === "log" ? 1.55 : 1.45;
       if (this.recovery > 0 || obstacle.at <= previous || obstacle.at > this.progress || gap > width) continue;
+      const clearedByJump = obstacle.type !== "tree" && this.jumpHeight > 0.55;
+      if (clearedByJump) {
+        this.feedback = "checkpoint";
+        continue;
+      }
       if (gap < width * 0.72 && this.speed > MAX_SPEED * 0.7) {
         this.reset();
         return;
