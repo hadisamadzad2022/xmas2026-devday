@@ -1,19 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { AVATARS, CHECKPOINTS, PENALTY_MS, RACE_LIMIT_MS, formatTime, type Position, type Profile, type RaceReport, type Room } from "@/lib/game";
+import { AVATARS, CHECKPOINTS, COURSE_NAME, PENALTY_MS, RACE_LIMIT_MS, formatTime, type Position, type Profile, type RaceReport, type Room } from "@/lib/game";
 import { LENGTH, RaceSimulation, startLane } from "@/lib/track";
 import { eventRequest } from "@/lib/client-api";
+import { FestiveIcon } from "./festive-icon";
 import { createRaceWorld } from "./race-world";
 
 export type LiveHeat = { room: Room; self: string; offset: number };
 const SNAPSHOT_MS = 335;
 const feedback = {
-  reset: "Checkpoint reset · +2 seconds",
+  reset: "Oh deer! Back to the checkpoint · +2 seconds",
   slow: "Glancing hit · speed down",
+  rail: "Rail scrape! Steer back onto the trail",
   checkpoint: "Checkpoint cleared",
   coin: "+1 Gingerbread Coin",
-  star: "+1 star",
 } as const;
 
 type Props = {
@@ -30,7 +31,7 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
   const touch = useRef(new Map<number, number>());
   const end = useRef(finish);
   const [error, setError] = useState("");
-  const [hud, setHud] = useState({ time: 0, progress: 0, coins: 0, stars: 0, count: 3, gates: 0, message: "" });
+  const [hud, setHud] = useState({ time: 0, progress: 0, coins: 0, count: 3, gates: 0, message: "" });
 
   useEffect(() => { end.current = finish; }, [finish]);
   useEffect(() => { heading.current?.focus(); }, []);
@@ -42,7 +43,7 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
     if (live) sim.lane = startLane(live.room.racers.findIndex(({ id }) => id === live.self), live.room.racers.length);
     let world: ReturnType<typeof createRaceWorld> | undefined;
     let ready = 0, poll: ReturnType<typeof setTimeout> | undefined;
-    let ended = false;
+    let ended = false, displayedCoins = 0;
     const held = keys.current, pointers = touch.current;
     const clear = () => { held.clear(); pointers.clear(); };
     const onDown = (event: KeyboardEvent) => {
@@ -53,7 +54,6 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
     const onUp = (event: KeyboardEvent) => { held.delete(event.code); };
 
     ready = requestAnimationFrame(() => {
-      const start = live ? performance.now() + live.room.startAt - live.offset - Date.now() : performance.now() + 3_000;
       try {
         world = createRaceWorld(node, profile.avatar, live?.room.racers.filter((racer) => racer.id !== live.self) ?? []);
         if (live) world.updateRemotes(live.room.racers.flatMap(({ id }, index) =>
@@ -67,6 +67,7 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
       const resize = new ResizeObserver(() => engine.resize());
       observer = resize;
       resize.observe(node);
+      const start = live ? performance.now() + live.room.startAt - live.offset - Date.now() : performance.now() + 3_000;
       let previous = performance.now(), drawTime = 0, lastHud = 0, accumulator = 0, flashUntil = 0;
       let message = "";
 
@@ -93,17 +94,26 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
         drawTime += delta;
         const elapsed = Math.max(0, Math.round(now - start));
         const count = Math.max(0, Math.ceil((start - now) / 1000));
+        const right = held.has("ArrowRight") || held.has("KeyD") || [...pointers.values()].includes(1);
+        const left = held.has("ArrowLeft") || held.has("KeyA") || [...pointers.values()].includes(-1);
+        const steering = Number(right) - Number(left);
         if (now >= start) {
           accumulator += Math.min(0.25, Math.max(0, now - Math.max(previous, start)) / 1000);
-          const right = held.has("ArrowRight") || held.has("KeyD") || [...pointers.values()].includes(1);
-          const left = held.has("ArrowLeft") || held.has("KeyA") || [...pointers.values()].includes(-1);
+          const beforeCoins = sim.coins;
+          let latestFeedback: keyof typeof feedback | null = null;
           while (accumulator >= 1 / 60 && !sim.finished) {
-            sim.step(1 / 60, Number(right) - Number(left));
+            sim.step(1 / 60, steering);
             if (sim.feedback) {
-              message = feedback[sim.feedback];
-              flashUntil = now + 1_400;
+              latestFeedback = sim.feedback;
             }
             accumulator -= 1 / 60;
+          }
+          const pickedUp = sim.coins - beforeCoins;
+          if (latestFeedback || pickedUp) {
+            message = pickedUp && latestFeedback !== "reset" && latestFeedback !== "rail"
+              ? pickedUp === 1 ? feedback.coin : `+${pickedUp} Gingerbread Coins`
+              : feedback[latestFeedback!];
+            flashUntil = now + 1_400;
           }
         }
         previous = now;
@@ -113,14 +123,15 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
           end.current(sim.finished && elapsed <= RACE_LIMIT_MS ? sim.report(elapsed) : null);
           return;
         }
-        if (now - lastHud >= 65) {
+        if (now - lastHud >= 65 || displayedCoins !== sim.coins) {
           setHud({
-            time: elapsed + sim.resets * PENALTY_MS, progress: sim.progress, coins: sim.coins, stars: sim.stars,
+            time: elapsed + sim.resets * PENALTY_MS, progress: sim.progress, coins: sim.coins,
             count, gates: sim.checkpoints.length, message: now < flashUntil ? message : "",
           });
           lastHud = now;
+          displayedCoins = sim.coins;
         }
-        world.draw(sim, drawTime, delta);
+        world.draw(sim, drawTime, delta, steering);
       });
     });
     let observer: ResizeObserver | undefined;
@@ -153,7 +164,7 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
   return (
     <main className="race-page">
       <div className="mode-header">
-        <div><p className="kicker">Frostpine Circuit</p><h1 tabIndex={-1} ref={heading}>{live?.room.mode === "final" ? "Grand Final" : live ? "Reindeer Cup" : "Solo Time Trial"}</h1></div>
+        <div><p className="kicker">{COURSE_NAME} · Santa&apos;s view</p><h1 tabIndex={-1} ref={heading}>{live?.room.mode === "final" ? "Grand Final" : live ? "Reindeer Cup" : "Solo Time Trial"}</h1></div>
         <button className="button quiet" onClick={leave}>Leave race</button>
       </div>
       {live && <ul className="roster" aria-label="Racers">
@@ -162,17 +173,16 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
         </li>)}
       </ul>}
       <div className="race-frame">
-        <canvas ref={canvas} className="race-canvas" aria-label="3D snowy race track" />
+        <canvas ref={canvas} className="race-canvas" aria-label="First-person view of Santa's sleigh on a snowy mountain trail" />
         {!error && <>
           <div className="race-hud">
             <span aria-label="Race time" className="time">{formatTime(hud.time)}</span>
-            <span className="tag"><span aria-hidden="true">{"\u{1F36A}"}</span> {hud.coins}</span>
-            <span className="tag"><span aria-hidden="true">{"\u{2605}"}</span> {hud.stars}</span>
+            <span className="tag"><FestiveIcon glyph="coin" /><span className="sr-only">Gingerbread Coins: </span>{hud.coins}</span>
           </div>
           {hud.count > 0 ? <div className="countdown"><strong>{hud.count}</strong><span>Get ready</span></div> : null}
           <div className="race-feedback" role="status">{hud.message}</div>
           <div className="race-progress">
-            <progress max={LENGTH} value={hud.progress} aria-label="Lap progress" />
+            <progress max={LENGTH} value={hud.progress} aria-label="Descent progress" />
             <span>{hud.gates}/{CHECKPOINTS.length} checkpoints</span>
           </div>
         </>}
@@ -182,11 +192,11 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
         <div className="steering">
           <button aria-label="Steer left" onPointerDown={(event) => hold(event, -1)} onPointerUp={release}
             onPointerCancel={release} onLostPointerCapture={release}>&larr; <span>Left</span></button>
-          <span className="steering-hint">Auto-run is on<br />Hold to steer</span>
+          <span className="steering-hint">Sleigh moves downhill<br />Hold to steer</span>
           <button aria-label="Steer right" onPointerDown={(event) => hold(event, 1)} onPointerUp={release}
             onPointerCancel={release} onLostPointerCapture={release}><span>Right</span> &rarr;</button>
         </div>
-        <p className="game-note">Dodge trees, rocks and logs. Hard hits reset you to the last gate and add two seconds.</p>
+        <p className="game-note">Follow the Gingerbread Coin trails with your reindeer. Dodge obstacles and stay off the rails.</p>
       </>}
     </main>
   );

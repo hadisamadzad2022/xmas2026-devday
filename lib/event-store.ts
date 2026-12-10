@@ -1,6 +1,6 @@
 import { Redis } from "@upstash/redis";
 import { newEvent, type EventState } from "./event";
-import type { Position } from "./game";
+import { COURSE_ID, type Position } from "./game";
 
 type Version = { revision: number; data: EventState };
 type Snapshot = Position & { id: string };
@@ -80,7 +80,8 @@ export function getEventStore(): EventStore | undefined {
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (url && token) {
-    return remote ??= new RedisEventStore(new Redis({ url, token, automaticDeserialization: false }), `reindeer-rush:${process.env.GAME_EVENT_ID || "dev"}`);
+    return remote ??= new RedisEventStore(new Redis({ url, token, automaticDeserialization: false }),
+      `reindeer-rush:${process.env.GAME_EVENT_ID || "dev"}:${COURSE_ID}`);
   }
 }
 

@@ -5,7 +5,7 @@ import type { RaceReport, Racer } from "../lib/game";
 
 const racers = ["Fig", "Ivy", "Berry", "Holly", "Merry"].map((name, index): Racer => ({ id: String(index), name, avatar: "rudolph" }));
 const report = (elapsedMs: number, extras: Partial<RaceReport> = {}): RaceReport => ({
-  elapsedMs, coins: 4, stars: 2, resets: 0, checkpoints: [0, 1, 2, 3, 4, 5], ...extras,
+  elapsedMs, coins: 4, resets: 0, checkpoints: [0, 1, 2, 3, 4, 5], ...extras,
 });
 
 it("starts four racers together and makes a short queue wait until two are still present", () => {

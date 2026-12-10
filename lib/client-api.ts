@@ -1,3 +1,5 @@
+import { COURSE_ID } from "./game";
+
 export class EventRequestError extends Error {
   constructor(message: string, public status: number) {
     super(message);
@@ -11,7 +13,7 @@ export async function eventRequest<T>(input?: object, key?: string): Promise<T> 
     ...(input ? {
       method: "POST",
       headers: { "Content-Type": "application/json", ...(key ? { "x-race-host-key": key } : {}) },
-      body: JSON.stringify(input),
+      body: JSON.stringify({ ...input, course: COURSE_ID }),
     } : {}),
   });
   const data = await response.json();

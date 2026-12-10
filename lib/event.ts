@@ -47,17 +47,17 @@ export function recordSolo(state: EventState, racer: Racer, raceId: string, repo
   state.soloReceipts[receiptId] = racer.id;
   const result = makeResult(raceId, "solo", report);
   const best = state.solo[racer.id];
-  if (!best || result.timeMs < best.timeMs || (result.timeMs === best.timeMs && result.stars > best.stars)) {
-    state.solo[racer.id] = { racer, timeMs: result.timeMs, stars: result.stars };
+  if (!best || result.timeMs < best.timeMs || (result.timeMs === best.timeMs && result.coins > best.coins)) {
+    state.solo[racer.id] = { racer, timeMs: result.timeMs, coins: result.coins };
   }
   return true;
 }
 
 export function boardsFor(state: EventState): Boards {
-  const sorted = Object.values(state.solo).sort((a, b) => a.timeMs - b.timeMs || b.stars - a.stars || a.racer.id.localeCompare(b.racer.id));
+  const sorted = Object.values(state.solo).sort((a, b) => a.timeMs - b.timeMs || b.coins - a.coins || a.racer.id.localeCompare(b.racer.id));
   let rank = 0;
   const solo = sorted.map((entry, i) => {
-    if (i === 0 || entry.timeMs !== sorted[i - 1].timeMs || entry.stars !== sorted[i - 1].stars) rank = i + 1;
+    if (i === 0 || entry.timeMs !== sorted[i - 1].timeMs || entry.coins !== sorted[i - 1].coins) rank = i + 1;
     return { ...entry, rank };
   });
   const cup = Object.values(state.cup).sort((a, b) =>
@@ -80,7 +80,7 @@ function settle(state: EventState, heat: Heat, now: number) {
   const ordered = heat.racers.flatMap((racer, seed) => {
     const report = heat.reports[racer.id];
     return report ? [{ racer, seed, report, time: makeResult(heat.id, heat.mode, report).timeMs }] : [];
-  }).sort((a, b) => a.time - b.time || b.report.stars - a.report.stars || a.report.resets - b.report.resets || a.seed - b.seed);
+  }).sort((a, b) => a.time - b.time || b.report.coins - a.report.coins || a.report.resets - b.report.resets || a.seed - b.seed);
 
   heat.finishes = ordered.map(({ racer, report }, i) => ({
     racer, result: makeResult(heat.id, heat.mode, report, i + 1, ordered.length),

@@ -1,6 +1,14 @@
 # Reindeer Rush
 
-A mobile-first 3D Christmas game: race reindeer, earn Gingerbread Coins, and decorate a tree you can export as a postcard.
+A mobile-first 3D Christmas game: steer Santa's three-reindeer sleigh down Frostpine Descent, earn Gingerbread Coins, and decorate a tree you can export as a postcard.
+
+[Team handoff: what's implemented, where to work, and what's left before the demo](docs/team-handoff.md).
+
+## Versioned design docs
+
+- [v0.1.0 — Original prototype plan](docs/solutions/2026-12-10-reindeer-rush.md)
+- [v0.2.0 — Mountain Sleigh](docs/versions/v0.2.0-mountain-sleigh.md)
+- [v0.3.0 — Christmas Cottage Workshop](docs/versions/v0.3.0-christmas-cottage-workshop.md)
 
 ## Run locally
 

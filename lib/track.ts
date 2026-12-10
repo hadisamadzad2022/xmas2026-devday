@@ -1,28 +1,45 @@
 import { CHECKPOINTS, type Position, type RaceReport } from "./game";
 
 export const LENGTH = 620;
-export const ROAD_EDGE = 6.3;
-export const MAX_LANE = 11;
+export const ROAD_EDGE = 9;
+export const RAIL_LANE = ROAD_EDGE + 0.85;
+export const MAX_LANE = ROAD_EDGE - 0.95;
 export const MAX_SPEED = 18.4;
+export const REINDEER = [{ offset: 0, lead: 9.4 }, { offset: -1.38, lead: 6.9 }, { offset: 1.38, lead: 6.9 }] as const;
 
 export function startLane(index: number, racers: number) {
-  return (index - (racers - 1) / 2) * 1.75;
+  return Math.max(-4.7, Math.min(4.7, (index - (racers - 1) / 2) * 3.1));
 }
 
-function curve(angle: number) {
-  return { x: 112 * Math.sin(angle) + 8 * Math.sin(3 * angle), z: -88 * Math.cos(angle) + 7 * Math.sin(2 * angle) };
+const turns = [
+  [-28, 0], [-18, 55], [19, 101], [81, 132], [113, 162], [119, 195], [93, 225],
+  [38, 233], [-25, 228], [-68, 253], [-72, 286], [-37, 317], [16, 335], [60, 369], [74, 421],
+];
+
+function spline(a: number, b: number, c: number, d: number, t: number) {
+  const m = (c - a) * 0.43, n = (d - b) * 0.43;
+  return b + t * (m + t * (3 * (c - b) - 2 * m - n + t * (2 * (b - c) + m + n)));
 }
 
-const points = Array.from({ length: 361 }, (_, i) => ({ ...curve(i * Math.PI / 180), distance: 0 }));
+const samples = 32;
+const steps = (turns.length - 1) * samples;
+const points = Array.from({ length: steps + 1 }, (_, i) => {
+  const segment = Math.min(turns.length - 2, Math.floor(i / samples));
+  const b = turns[segment], c = turns[segment + 1];
+  const a = turns[segment - 1] ?? [2 * b[0] - c[0], 2 * b[1] - c[1]];
+  const d = turns[segment + 2] ?? [2 * c[0] - b[0], 2 * c[1] - b[1]];
+  const t = i / samples - segment;
+  return { x: spline(a[0], b[0], c[0], d[0], t), z: spline(a[1], b[1], c[1], d[1], t), distance: 0 };
+});
 for (let i = 1; i < points.length; i++) {
   const a = points[i - 1], b = points[i];
   b.distance = a.distance + Math.hypot(b.x - a.x, b.z - a.z);
 }
-const curveLength = points[360].distance;
+const horizontalScale = 610 / points[steps].distance;
 
-export function pointAt(progress: number, lane = 0) {
-  const at = ((progress % LENGTH + LENGTH) % LENGTH) / LENGTH * curveLength;
-  let left = 0, right = 360;
+function centerAt(progress: number) {
+  const at = progress / LENGTH * points[steps].distance;
+  let left = 0, right = steps;
   while (right - left > 1) {
     const mid = (left + right) >>> 1;
     if (points[mid].distance <= at) left = mid;
@@ -31,13 +48,60 @@ export function pointAt(progress: number, lane = 0) {
   const a = points[left], b = points[right];
   const distance = b.distance - a.distance;
   const tx = (b.x - a.x) / distance, tz = (b.z - a.z) / distance;
+  return { x: (a.x + tx * (at - a.distance)) * horizontalScale, z: (a.z + tz * (at - a.distance)) * horizontalScale };
+}
+
+export function pointAt(progress: number, lane = 0) {
+  const center = centerAt(progress);
+  const before = centerAt(progress - 3), after = centerAt(progress + 3);
+  const dx = after.x - before.x, dz = after.z - before.z;
+  const length = Math.hypot(dx, dz);
+  const tx = dx / length, tz = dz / length;
+  const curvature = ((after.x + before.x - 2 * center.x) * tz - (after.z + before.z - 2 * center.z) * tx) / 9;
+  const bank = Math.max(-0.115, Math.min(0.115, -curvature * 3.3));
   return {
-    x: a.x + tx * (at - a.distance) + tz * lane,
-    z: a.z + tz * (at - a.distance) - tx * lane,
-    tx,
-    tz,
+    x: center.x + tz * lane,
+    y: 124 - 0.138 * progress - 2.35 * Math.sin(progress / 36) - 0.64 * Math.sin(progress / 15) + bank * lane,
+    z: center.z - tx * lane,
+    tx, tz, bank,
     rotation: Math.atan2(tx, tz),
   };
+}
+
+export function reindeerAt(progress: number, lane: number, deer: (typeof REINDEER)[number]) {
+  return pointAt(progress + deer.lead, lane + deer.offset);
+}
+
+const crumbs = Array.from({ length: 167 }, (_, i) => {
+  const s = -18 + i * 4;
+  return { s, ...pointAt(s) };
+});
+
+export function nearestTrail(x: number, z: number) {
+  let best = Infinity, progress = 0, lane = 0;
+  for (let i = 1; i < crumbs.length; i++) {
+    const a = crumbs[i - 1], b = crumbs[i];
+    const dx = b.x - a.x, dz = b.z - a.z, px = x - a.x, pz = z - a.z;
+    const lengthSq = dx * dx + dz * dz;
+    const t = Math.max(0, Math.min(1, (px * dx + pz * dz) / lengthSq));
+    const ex = px - t * dx, ez = pz - t * dz;
+    const distanceSq = ex * ex + ez * ez;
+    if (distanceSq >= best) continue;
+    best = distanceSq;
+    progress = a.s + t * (b.s - a.s);
+    lane = (ex * dz - ez * dx) / Math.sqrt(lengthSq);
+  }
+  return { progress, lane, distance: Math.sqrt(best) };
+}
+
+export function mountainHeight(x: number, z: number) {
+  const near = nearestTrail(x, z);
+  const p = pointAt(near.progress, Math.max(-RAIL_LANE, Math.min(RAIL_LANE, near.lane)));
+  const outside = Math.max(0, near.distance - ROAD_EDGE);
+  const roughness = (Math.sin(x * 0.091 + z * 0.073) * 1.8 + Math.cos(x * 0.182 - z * 0.105) * 0.9
+    + Math.sin(x * 0.41 + z * 0.29) * 0.37) * Math.min(1, outside / 9);
+  const slope = near.lane < 0 ? 0.28 : -0.34;
+  return p.y - 0.46 + Math.min(outside, 48) * slope + roughness + Math.max(0, outside - 22) * 0.21;
 }
 
 export const OBSTACLES = [
@@ -53,42 +117,70 @@ export const OBSTACLES = [
   { at: 573, lane: 0, type: "log" },
 ] as const;
 
-export const PICKUPS = [
-  ...[22, 65, 106, 156, 210, 264, 314, 351, 409, 458, 514, 550, 593].map((at, i) => ({
-    at, lane: [-2.8, -1.4, 2.4, 1.4, 3.0, 2.8, -2.6, 1.9, -2.9, 2, -1.7, 2.0, 1.7][i], type: "coin" as const,
-  })),
-  ...[32, 98, 180, 229, 302, 375, 474, 584].map((at, i) => ({
-    at, lane: i % 2 ? 4.8 : -4.8, type: "star" as const,
-  })),
-];
+export const COINS = [
+  [18, 6, 3.7, 0, 0],
+  [48, 6, 3.7, -5.5, -6.2],
+  [77, 6, 3.7, -2, 0],
+  [109, 6, 3.7, 3.8, 6],
+  [137, 6, 3.7, 6.1, 4.7],
+  [167, 6, 3.7, -5.6, -5.6],
+  [198, 6, 3.7, 0, 0],
+  [235, 6, 3.7, -6, -5.6],
+  [280, 6, 3.7, 0, 1.7],
+  [315, 6, 3.7, -3.3, -4.8],
+  [350, 6, 3.7, 4.6, 5.7],
+  [389, 6, 3.7, 3.6, 5.7],
+  [429, 6, 3.7, -6.1, -4.1],
+  [471, 6, 3.7, 0, 0],
+  [503, 6, 3.7, -4.6, -6.1],
+  [544, 6, 3.7, 4.8, 5.7],
+  [581, 7, 3.7, -5.4, -2],
+].flatMap(([start, count, spacing, from, to]) => Array.from({ length: count }, (_, i) => ({
+  at: start + i * spacing, lane: from + (to - from) * i / (count - 1),
+})));
 
-type Feedback = "reset" | "slow" | "checkpoint" | "coin" | "star";
+const coinPoints = COINS.map(({ at, lane }) => pointAt(at, lane));
+type Feedback = "reset" | "slow" | "rail" | "checkpoint" | "coin";
+
+function sweptDeerHit(s: number, lane: number, next: number, nextLane: number, coin: (typeof coinPoints)[number]) {
+  return REINDEER.some((deer) => {
+    const a = reindeerAt(s, lane, deer), b = reindeerAt(next, nextLane, deer);
+    const fromX = a.x + a.tx * 0.62, fromZ = a.z + a.tz * 0.62;
+    const dx = b.x + b.tx * 0.62 - fromX, dz = b.z + b.tz * 0.62 - fromZ;
+    const cx = coin.x - fromX, cz = coin.z - fromZ;
+    const t = Math.max(0, Math.min(1, (cx * dx + cz * dz) / (dx * dx + dz * dz || 1)));
+    return (cx - t * dx) ** 2 + (cz - t * dz) ** 2 < 1.25 ** 2;
+  });
+}
 
 export class RaceSimulation {
   progress = 0;
   lane = 0;
   speed = 0;
   coins = 0;
-  stars = 0;
   resets = 0;
   checkpoints: number[] = [];
   collected = new Set<number>();
   feedback: Feedback | null = null;
   finished = false;
-  private offTrack = 0;
+  private railTime = 0;
   private recovery = 0;
 
   step(seconds: number, steering: number) {
     if (this.finished) return;
     this.feedback = null;
     this.recovery = Math.max(0, this.recovery - seconds);
-    this.lane = Math.max(-MAX_LANE, Math.min(MAX_LANE, this.lane + steering * 9.8 * seconds));
-    this.offTrack = Math.abs(this.lane) > ROAD_EDGE ? this.offTrack + seconds : 0;
-    if (this.offTrack >= 1) {
+    const previousLane = this.lane;
+    const desiredLane = this.lane + steering * 9.8 * seconds;
+    this.lane = Math.max(-MAX_LANE, Math.min(MAX_LANE, desiredLane));
+    const scraping = Math.abs(desiredLane) > MAX_LANE;
+    this.railTime = scraping ? this.railTime + seconds : 0;
+    if (this.railTime >= 1) {
       this.reset();
       return;
     }
-    const topSpeed = Math.abs(this.lane) > ROAD_EDGE ? MAX_SPEED * 0.56 : MAX_SPEED;
+    if (scraping) this.feedback = "rail";
+    const topSpeed = scraping ? MAX_SPEED * 0.57 : MAX_SPEED;
     this.speed += Math.max(-14 * seconds, Math.min(topSpeed - this.speed, 8.8 * seconds));
     const previous = this.progress;
     this.progress = Math.min(LENGTH, previous + this.speed * seconds);
@@ -105,20 +197,20 @@ export class RaceSimulation {
     }
 
     const next = this.checkpoints.length;
-    if (next < CHECKPOINTS.length && this.progress >= CHECKPOINTS[next] && this.offTrack === 0) {
+    if (next < CHECKPOINTS.length && this.progress >= CHECKPOINTS[next]) {
       this.checkpoints.push(next);
       this.feedback = "checkpoint";
     }
-    for (let i = 0; i < PICKUPS.length; i++) {
-      const item = PICKUPS[i];
-      if (this.collected.has(i) || Math.abs(this.progress - item.at) > 1.15 || Math.abs(this.lane - item.lane) > 1.08) continue;
+    for (let i = 0; i < COINS.length; i++) {
+      const { at } = COINS[i];
+      if (this.collected.has(i) || at < previous + 4 || at > this.progress + 13
+        || !sweptDeerHit(previous, previousLane, this.progress, this.lane, coinPoints[i])) continue;
       this.collected.add(i);
-      if (item.type === "coin") this.coins++;
-      else this.stars++;
-      this.feedback = item.type;
+      this.coins++;
+      this.feedback ??= "coin";
     }
     if (this.progress >= LENGTH) {
-      if (this.checkpoints.length === CHECKPOINTS.length && this.offTrack === 0) this.finished = true;
+      if (this.checkpoints.length === CHECKPOINTS.length) this.finished = true;
       else this.reset();
     }
   }
@@ -127,7 +219,7 @@ export class RaceSimulation {
     this.progress = CHECKPOINTS[this.checkpoints.length - 1] ?? 0;
     this.lane = 0;
     this.speed = 0;
-    this.offTrack = 0;
+    this.railTime = 0;
     this.recovery = 1.3;
     this.resets++;
     this.feedback = "reset";
@@ -138,6 +230,6 @@ export class RaceSimulation {
   }
 
   report(elapsedMs: number): RaceReport {
-    return { elapsedMs, coins: this.coins, stars: this.stars, resets: this.resets, checkpoints: [...this.checkpoints] };
+    return { elapsedMs, coins: this.coins, resets: this.resets, checkpoints: [...this.checkpoints] };
   }
 }

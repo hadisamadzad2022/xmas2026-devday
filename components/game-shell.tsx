@@ -3,9 +3,10 @@
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import { AVATARS, creditRace, formatTime, makeResult, type Avatar, type Boards, type Profile, type RaceReport, type Result, type Room, type Save } from "@/lib/game";
+import { AVATARS, COURSE_NAME, PORTRAIT_COINS, bestSoloRun, creditRace, formatTime, makeResult, type Avatar, type Boards, type Profile, type RaceReport, type Result, type Room, type Save } from "@/lib/game";
 import { getSave, getServerSave, initSave, newId, subscribe, writeSave } from "@/lib/browser-save";
 import { EventRequestError, eventRequest } from "@/lib/client-api";
+import { FestiveIcon } from "./festive-icon";
 import type { LiveHeat } from "./race-stage";
 
 const RaceStage = dynamic(() => import("./race-stage"), { ssr: false, loading: SceneLoading });
@@ -22,7 +23,7 @@ function SceneLoading() {
 }
 
 function Cookies({ children }: { children: number }) {
-  return <span className="coin-pill"><span aria-hidden="true">{"\u{1F36A}"}</span> {children} <span>Gingerbread Coins</span></span>;
+  return <span className="coin-pill"><FestiveIcon glyph="coin" /> {children} <span>Gingerbread Coins</span></span>;
 }
 
 function ProfileForm({ save }: { save: Save }) {
@@ -56,14 +57,15 @@ function Home({ save, solo, cup, workshop, boards }: { save: Save; solo: () => v
       <div className="hero-copy">
         <p className="kicker"><span aria-hidden="true">{"\u{2744}"}</span> Christmas Mini Dev Day · 2026</p>
         <h1>Reindeer <em>Rush</em><span>.</span></h1>
-        <p>Race the snowy circuit. Spend your Gingerbread Coins. Take home the Christmas tree you earned.</p>
+        <p className="hero-joke">Hold on to your ho-ho-ho!</p>
+        <p>Take the reins on a snowy mountain descent, then spend your Gingerbread Coins on a Christmas tree of your own.</p>
       </div>
       <div className="hero-art" aria-hidden="true">
         <div className="orbit orbit-one" /><div className="orbit orbit-two" />
         <div className="art-star art-star-one">{"\u{2726}"}</div><div className="art-star art-star-two">{"\u{2726}"}</div>
         <div className="art-tile art-deer">{"\u{1F98C}"}</div>
         <div className="art-tile art-tree">{"\u{1F384}"}</div>
-        <div className="art-tile art-coin">{"\u{1F36A}"}</div>
+        <div className="art-tile art-coin"><FestiveIcon glyph="coin" /></div>
       </div>
     </div>
     {!save.profile.name ? <ProfileForm save={save} /> : <>
@@ -75,7 +77,7 @@ function Home({ save, solo, cup, workshop, boards }: { save: Save; solo: () => v
         <button className="mode-card time-trial" onClick={solo}>
           <span className="mode-icon" aria-hidden="true">{"\u{23F1}"}</span>
           <span className="eyebrow">1 player · Play now</span>
-          <strong>Solo Time Trial</strong><span>One lap. Beat your best.</span><span className="card-arrow" aria-hidden="true">&rarr;</span>
+          <strong>Solo Time Trial</strong><span>One descent. Beat your best.</span><span className="card-arrow" aria-hidden="true">&rarr;</span>
         </button>
         <button className="mode-card cup" onClick={cup}>
           <span className="mode-icon" aria-hidden="true">{"\u{1F3C6}"}</span>
@@ -148,7 +150,7 @@ function Lobby({ profile, start, back, solo }: { profile: Profile; start: (live:
 
   return <main className="panel centered">
     <div className="badge-icon" aria-hidden="true">{"\u{1F3C1}"}</div>
-    <p className="kicker">Frostpine Circuit</p>
+    <p className="kicker">{COURSE_NAME}</p>
     <h1>{phase === "final-lobby" || phase === "final" ? "Grand Final check-in" : "Reindeer Cup"}</h1>
     <p role="status">{error || (phase === "final-lobby"
       ? `${waiting} checked in. Keep this screen open while the host calls the final.`
@@ -161,19 +163,19 @@ function Lobby({ profile, start, back, solo }: { profile: Profile; start: (live:
   </main>;
 }
 
-function ResultCard({ result, waiting, note, again, tree, boards }: {
-  result: Result | null; waiting?: boolean; note?: string; again: () => void; tree: () => void; boards: () => void;
+function ResultCard({ result, avatar, waiting, note, again, tree, boards }: {
+  result: Result | null; avatar: Avatar; waiting?: boolean; note?: string; again: () => void; tree: () => void; boards: () => void;
 }) {
   return <main className="panel centered results">
     <div className="badge-icon" aria-hidden="true">{result?.champion ? "\u{1F451}" : "\u{1F3C1}"}</div>
-    <p className="kicker">Frostpine Circuit</p>
-    <h1>{waiting ? "Finishing the heat" : result?.champion ? "Grand Final Champion!" : result ? "Lap complete!" : "Race ended"}</h1>
+    <p className="kicker">{COURSE_NAME}</p>
+    <h1>{waiting ? "Finishing the heat" : result?.champion ? "Grand Final Champion!" : result ? "Sleighed it!" : "Race ended"}</h1>
     {result && <>
       <p className="result-time">{formatTime(result.timeMs)}{result.place && <span>Place #{result.place}</span>}</p>
       <Cookies>{result.reward}</Cookies>
-      <p>{result.stars} stars · {result.resets} checkpoint {result.resets === 1 ? "reset" : "resets"}</p>
+      <p>{result.coins} picked up · {result.resets} checkpoint {result.resets === 1 ? "reset" : "resets"}</p>
       {result.champion && <p>Crown topper unlocked for your tree.</p>}
-      {result.stars >= 6 && <p>Your avatar can now stand beside your tree.</p>}
+      {result.coins >= PORTRAIT_COINS && avatar !== "snowman" && <p>Your avatar can now stand beside your tree.</p>}
       {result.resets === 0 && <p>Clean run: gold bauble unlocked.</p>}
     </>}
     {note && <p role="status">{note}</p>}
@@ -195,7 +197,7 @@ function SoloResult({ result, profile, again, tree, boards }: { result: Result |
       .catch(() => { if (!cancelled) setNote("Time saved on this device. The shared board wasn't updated."); });
     return () => { cancelled = true; };
   }, [result, profile]);
-  return <ResultCard result={result} note={result ? note : "The lap deadline passed. Try another run."} again={again} tree={tree} boards={boards} />;
+  return <ResultCard result={result} avatar={profile.avatar} note={result ? note : "Time ran out before the finish. Try another run."} again={again} tree={tree} boards={boards} />;
 }
 
 function HeatResult({ live, report, profile, again, tree, boards }: {
@@ -251,7 +253,7 @@ function HeatResult({ live, report, profile, again, tree, boards }: {
   }, [live, profile, report]);
   const result = room.finishes.find(({ racer }) => racer.id === live.self)?.result ?? null;
   return <>
-    <ResultCard result={result} waiting={!room.settled && !abandoned} note={note} again={again} tree={tree} boards={boards} />
+    <ResultCard result={result} avatar={profile.avatar} waiting={!room.settled && !abandoned} note={note} again={again} tree={tree} boards={boards} />
     {room.settled && room.finishes.length > 0 && <ol className="panel finish-order" aria-label="Finishing order">
       {room.finishes.map(({ racer, result }) => <li key={racer.id}><span>{racer.name}</span><strong>{formatTime(result.timeMs)}</strong></li>)}
     </ol>}
@@ -266,7 +268,7 @@ function Leaderboards({ save, back }: { save: Save; back: () => void }) {
   const [url, setUrl] = useState("");
   const [hostKey, setHostKey] = useState("");
   const [hostNote, setHostNote] = useState("");
-  const best = save.history.filter(({ mode }) => mode === "solo").sort((a, b) => a.timeMs - b.timeMs || b.stars - a.stars)[0];
+  const best = bestSoloRun(save.history);
 
   useEffect(() => {
     let stopped = false;
@@ -299,7 +301,7 @@ function Leaderboards({ save, back }: { save: Save; back: () => void }) {
   }
 
   return <main className="leaderboards">
-    <div className="mode-header"><div><p className="kicker">The lunch challenge</p><h1>Leaderboards</h1></div><button className="button quiet" onClick={back}>Back to the lodge</button></div>
+    <div className="mode-header"><div><p className="kicker">{COURSE_NAME} · The lunch challenge</p><h1>Leaderboards</h1></div><button className="button quiet" onClick={back}>Back to the lodge</button></div>
     <div className="board-grid">
       <section className="panel standings" aria-label="Race standings">
         <div className="row">
@@ -310,8 +312,8 @@ function Leaderboards({ save, back }: { save: Save; back: () => void }) {
         {boards?.champion && <p className="champion-callout">{"\u{1F451}"} Grand Final Champion: <strong>{boards.champion.name}</strong></p>}
         {tab === "solo" ? (
           boards?.solo.length ? <div className="table-scroll"><table><caption>Fastest penalty-adjusted runs</caption>
-            <thead><tr><th scope="col">Rank</th><th scope="col">Racer</th><th scope="col">Time</th><th scope="col">Stars</th></tr></thead>
-            <tbody>{boards.solo.slice(0, 25).map((row) => <tr key={row.racer.id}><td>{row.rank}</td><th scope="row">{row.racer.name}</th><td>{formatTime(row.timeMs)}</td><td>{row.stars}</td></tr>)}</tbody>
+            <thead><tr><th scope="col">Rank</th><th scope="col">Racer</th><th scope="col">Time</th><th scope="col">Coins</th></tr></thead>
+            <tbody>{boards.solo.slice(0, 25).map((row) => <tr key={row.racer.id}><td>{row.rank}</td><th scope="row">{row.racer.name}</th><td>{formatTime(row.timeMs)}</td><td>{row.coins}</td></tr>)}</tbody>
           </table></div> : <p>{best ? `Your best on this device: ${formatTime(best.timeMs)}` : "No solo times yet. Set the first record."}</p>
         ) : (
           boards?.cup.length ? <div className="table-scroll"><table><caption>First three ranked heats count toward the final</caption>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buyItem, chooseSize, createSave, creditRace, makeResult, placeItem, removeItem } from "../lib/game";
-import { LENGTH, RaceSimulation } from "../lib/track";
+import { PORTRAIT_COINS, bestSoloRun, buyItem, chooseSize, createSave, creditRace, makeResult, placeItem, removeItem, slotsFor } from "../lib/game";
+import { COINS, LENGTH, MAX_LANE, REINDEER, RaceSimulation, nearestTrail, pointAt } from "../lib/track";
 
 function runUntil(sim: RaceSimulation, done: () => boolean, steer = 0, max = 60) {
   let ticks = 0;
@@ -11,7 +11,21 @@ function runUntil(sim: RaceSimulation, done: () => boolean, steer = 0, max = 60)
   return Math.round(ticks / 60 * 1000);
 }
 
-describe("Frostpine Circuit", () => {
+describe("Frostpine Descent", () => {
+  it("descends continuously through switchbacks without wrapping at either end", () => {
+    const start = pointAt(0), finish = pointAt(LENGTH);
+    expect(start.y - finish.y).toBeGreaterThan(75);
+    expect(Math.hypot(start.x - finish.x, start.z - finish.z)).toBeGreaterThan(300);
+    const turnSamples = Array.from({ length: LENGTH + 1 }, (_, i) => pointAt(i));
+    expect(turnSamples.every((point, i) => i === 0 || point.y < turnSamples[i - 1].y)).toBe(true);
+    expect(turnSamples.some((point) => point.tx > 0.85)).toBe(true);
+    expect(turnSamples.some((point) => point.tx < -0.85)).toBe(true);
+    expect(pointAt(-7).z).toBeLessThan(start.z);
+    expect(pointAt(LENGTH + 7).z).toBeGreaterThan(finish.z);
+    const at = pointAt(255, -5);
+    expect(nearestTrail(at.x, at.z)).toMatchObject({ progress: expect.closeTo(255, -1), lane: expect.closeTo(-5, 0) });
+  });
+
   it("allows a clean run with the ordered checkpoints and a time reward", () => {
     const sim = new RaceSimulation();
     sim.lane = -5.15;
@@ -21,7 +35,7 @@ describe("Frostpine Circuit", () => {
     expect(sim.checkpoints).toEqual([0, 1, 2, 3, 4, 5]);
     expect(elapsed).toBeGreaterThan(33_000);
     expect(elapsed).toBeLessThan(38_000);
-    expect(sim.stars).toBeGreaterThan(0);
+    expect(sim.coins).toBeGreaterThan(0);
   });
 
   it("slows a glancing hit but sends a hard hit to the last checkpoint", () => {
@@ -41,26 +55,85 @@ describe("Frostpine Circuit", () => {
     expect(hard.checkpoints).toEqual([0]);
   });
 
-  it("resets a racer who stays off track instead of letting them advance", () => {
+  it("contains the sleigh at the guardrail and resets after a sustained scrape", () => {
     const sim = new RaceSimulation();
-    sim.lane = 5.5;
+    sim.lane = MAX_LANE - 0.05;
+    sim.step(1 / 60, 1);
+    expect(sim.lane).toBe(MAX_LANE);
+    expect(sim.feedback).toBe("rail");
+    sim.step(1 / 60, -1);
+    expect(sim.lane).toBeLessThan(MAX_LANE);
     runUntil(sim, () => sim.resets === 1, 1, 2);
     expect(sim.position()).toEqual({ progress: 0, lane: 0 });
     expect(sim.resets).toBe(1);
   });
+
+  it("collects coins with the lead or the outside reindeer before Santa arrives", () => {
+    const first = COINS[0];
+    const lead = new RaceSimulation();
+    lead.progress = first.at - REINDEER[0].lead - 2;
+    runUntil(lead, () => lead.collected.has(0), 0, 2);
+    expect(lead.coins).toBe(1);
+    expect(first.at - lead.progress).toBeGreaterThan(7);
+
+    const outside = new RaceSimulation();
+    outside.lane = first.lane - REINDEER[1].offset - 0.3;
+    outside.progress = first.at - REINDEER[1].lead - 2;
+    runUntil(outside, () => outside.collected.has(0), 0, 2);
+    expect(outside.coins).toBe(1);
+    expect(first.at - outside.progress).toBeGreaterThan(5);
+    expect(outside.lane - first.lane).toBeGreaterThan(1);
+
+    const missed = new RaceSimulation();
+    missed.progress = 7;
+    missed.lane = 4;
+    runUntil(missed, () => missed.progress >= first.at + 1, 0, 3);
+    expect(missed.collected.has(0)).toBe(false);
+  });
+
+  it("does not award an already collected coin after a reset", () => {
+    const sim = new RaceSimulation();
+    runUntil(sim, () => sim.collected.has(0));
+    runUntil(sim, () => sim.resets === 1, 1, 3);
+    const before = sim.coins;
+    runUntil(sim, () => sim.progress > COINS[0].at - REINDEER[0].lead, 0, 3);
+    expect(sim.progress).toBeGreaterThan(COINS[0].at - REINDEER[0].lead);
+    expect(sim.coins).toBe(before);
+  });
 });
 
 describe("Tree Workshop", () => {
+  it("keeps the same branch footprint while increasing the tree and ornament heights", () => {
+    const sizes = [slotsFor("small"), slotsFor("medium"), slotsFor("large")];
+    for (const small of sizes[0].filter(({ type }) => type !== "wrap")) {
+      const [medium, large] = sizes.slice(1).map((slots) => slots.find(({ id }) => id === small.id)!);
+      expect([medium.x, medium.z, large.x, large.z]).toEqual([small.x, small.z, small.x, small.z]);
+      expect(medium.y).toBeGreaterThan(small.y);
+      expect(large.y).toBeGreaterThan(medium.y);
+    }
+  });
+
   it("credits Gingerbread Coins and achievement inventory once per race", () => {
     const save = createSave("test-id");
-    const report = { elapsedMs: 36_000, coins: 3, stars: 6, resets: 0, checkpoints: [0, 1, 2, 3, 4, 5] };
+    const report = { elapsedMs: 36_000, coins: PORTRAIT_COINS, resets: 0, checkpoints: [0, 1, 2, 3, 4, 5] };
     const result = makeResult("race-id", "solo", report);
     const rewarded = creditRace(save, result);
-    expect(rewarded.coins).toBe(21);
+    expect(rewarded.coins).toBe(18 + PORTRAIT_COINS);
     expect(rewarded.avatarUnlocked).toBe(true);
     expect(rewarded.inventory.gold).toBe(1);
     expect(creditRace(rewarded, result)).toBe(rewarded);
-    expect(makeResult("cup-id", "cup", { ...report, elapsedMs: 37_000, resets: 1 }, 1, 4)).toMatchObject({ timeMs: 39_000, reward: 26 });
+    expect(makeResult("cup-id", "cup", { ...report, coins: 3, elapsedMs: 37_000, resets: 1 }, 1, 4)).toMatchObject({ timeMs: 39_000, reward: 26 });
+  });
+
+  it("retains older earnings without ranking flat-loop records on the mountain", () => {
+    const report = { elapsedMs: 36_000, coins: 3, resets: 0, checkpoints: [0, 1, 2, 3, 4, 5] };
+    const mountain = makeResult("descent", "solo", report);
+    const old = { ...mountain, course: undefined, raceId: "flat", timeMs: 33_500 };
+    const saved = creditRace(creditRace(createSave("test-id"), old), mountain);
+    expect(bestSoloRun([old])).toBeUndefined();
+    expect(bestSoloRun(saved.history)).toEqual(mountain);
+    expect(saved.coins).toBe(old.reward + mountain.reward);
+    expect(saved.history).toContainEqual(old);
   });
 
   it("preserves decorations through a size change and prevents unowned placements", () => {

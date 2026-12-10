@@ -5,15 +5,16 @@ import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
-import { CreateRibbon } from "@babylonjs/core/Meshes/Builders/ribbonBuilder";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
-import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
-import { Mesh } from "@babylonjs/core/Meshes/mesh";
-import "@babylonjs/core/Meshes/instancedMesh";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
+import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { AVATARS, CHECKPOINTS, type Avatar, type Position, type Racer } from "@/lib/game";
-import { LENGTH, MAX_SPEED, OBSTACLES, PICKUPS, ROAD_EDGE, pointAt, type RaceSimulation } from "@/lib/track";
-import { box, deerPalette, fir, gift, makeDeer, sphere, star, surface } from "./models";
+import { COINS, LENGTH, MAX_SPEED, OBSTACLES, RAIL_LANE, ROAD_EDGE, pointAt, type RaceSimulation } from "@/lib/track";
+import { box, gingerbreadCoin, sphere, surface } from "./models";
+import { addForest, addGuardrails, addSky, addTerrain, makePineVariant } from "./mountain";
+import { DRIVER_HEIGHT, makeTeam, teamMaterials } from "./sleigh";
+import { addCheeringElves } from "./trail-spectators";
 
 const labels = ["#ffd276", "#74e0fb", "#ff819c", "#82ebbf"];
 type Remote = Position & { current: Position };
@@ -22,189 +23,194 @@ export function createRaceWorld(canvas: HTMLCanvasElement, avatar: Avatar, oppon
   const engine = new Engine(canvas, true, { stencil: false, powerPreference: "high-performance" });
   engine.setHardwareScalingLevel(1);
   const scene = new Scene(engine);
-  scene.clearColor = Color4.FromColor3(Color3.FromHexString("#817da8"), 1);
-  scene.fogColor = Color3.FromHexString("#9eacd0");
+  scene.clearColor = Color4.FromColor3(Color3.FromHexString("#bcd8e8"), 1);
+  scene.fogColor = Color3.FromHexString("#c7dce9");
   scene.fogMode = Scene.FOGMODE_LINEAR;
-  scene.fogStart = 34;
-  scene.fogEnd = 143;
+  scene.fogStart = 49;
+  scene.fogEnd = 365;
   scene.skipPointerMovePicking = true;
-  const camera = new UniversalCamera("chase camera", Vector3.Zero(), scene);
-  camera.fov = 0.84;
-  camera.minZ = 0.35;
-  camera.maxZ = 200;
-  const sky = new HemisphericLight("moonlit sky", new Vector3(0, 1, 0), scene);
-  sky.intensity = 1.12;
-  sky.groundColor = Color3.FromHexString("#718ec2");
-  const sun = new DirectionalLight("winter sunset", new Vector3(-0.7, -1, 0.7), scene);
-  sun.intensity = 0.8;
-  sun.diffuse = Color3.FromHexString("#ffe0ac");
+  const camera = new UniversalCamera("Santa's seated first-person view", Vector3.Zero(), scene);
+  camera.fov = 1.12;
+  camera.minZ = 0.12;
+  camera.maxZ = 570;
+  const sky = new HemisphericLight("reflected winter sky", new Vector3(0.25, 1, -0.3), scene);
+  sky.intensity = 0.76;
+  sky.diffuse = Color3.FromHexString("#ecf7ff");
+  sky.groundColor = Color3.FromHexString("#8babc6");
+  const sun = new DirectionalLight("low afternoon sun", new Vector3(0.55, -0.7, -0.76), scene);
+  sun.intensity = 0.53;
+  sun.diffuse = Color3.FromHexString("#ffedcd");
 
-  const snow = surface(scene, "snow", "#c1d5f3", 0.04);
-  const road = surface(scene, "packed ice", "#708ebb", 0.08);
-  const edge = surface(scene, "snowbanks", "#f0eef3");
-  const stripe = surface(scene, "pink markers", "#f86485", 0, 0.15);
-  const mint = surface(scene, "mint markers", "#65e3bf", 0, 0.16);
+  addSky(scene);
+  addTerrain(scene);
+  addForest(scene);
+  addGuardrails(scene);
+  const cheer = addCheeringElves(scene);
+  const edge = surface(scene, "powder snow", "#e4f2fc");
+  const stripe = surface(scene, "cranberry course markers", "#9d203e", 0.13, 0.08);
+  const flag = surface(scene, "checkpoint flags", "#275875", 0, 0.1);
   const gold = surface(scene, "checkpoint lights", "#ffe2a0", 0.35, 0.42);
-  const bark = surface(scene, "bark", "#765146");
-  const needle = surface(scene, "forest", "#23656b");
-  const stone = surface(scene, "stone", "#63809c");
-  const coin = surface(scene, "gingerbread", "#e28d48", 0.25, 0.35);
-  const icing = surface(scene, "icing", "#fff4d9", 0, 0.4);
-  const ground = CreateGround("snowfield", { width: 330, height: 290 }, scene);
-  ground.position.y = -0.16;
-  ground.material = snow;
-  ground.isPickable = false;
+  const bark = surface(scene, "dark fir bark", "#72534a");
+  const wood = surface(scene, "fresh timber", "#ba9271");
+  const stone = surface(scene, "exposed granite", "#637281");
+  const cookieRim = surface(scene, "caramelised coin edge", "#925025", 0.27, 0.08);
+  const bakedCookie = surface(scene, "baked gingerbread", "#b3652a", 0.25, 0.14);
+  const cookieFace = surface(scene, "gingerbread coin face", "#d68b40", 0.22, 0.2);
+  const icing = surface(scene, "raised icing", "#fff4d9", 0.24, 0.31);
+  const pine = surface(scene, "snow-loaded branches", "#ffffff");
 
-  function strip(name: string, a: number, b: number, y: number, color: typeof road) {
-    const paths = [a, b].map((lane) => Array.from({ length: 249 }, (_, i) => {
-      const p = pointAt(i / 248 * LENGTH, lane);
-      return new Vector3(p.x, y, p.z);
-    }));
-    const mesh = CreateRibbon(name, { pathArray: paths, sideOrientation: Mesh.DOUBLESIDE }, scene);
-    mesh.material = color;
+  function banner(parent: TransformNode, message: string, subtitle: string) {
+    const title = new DynamicTexture(message, { width: 768, height: 128 }, scene, true);
+    const ctx = title.getContext();
+    ctx.fillStyle = "#8c1f36";
+    ctx.fillRect(0, 0, 768, 128);
+    ctx.fillStyle = "#efddbc";
+    ctx.fillRect(8, 7, 752, 3);
+    ctx.fillRect(8, 118, 752, 3);
+    ctx.font = "bold 59px Georgia, serif";
+    ctx.fillText(message, (768 - ctx.measureText(message).width) / 2, 70);
+    ctx.fillStyle = "#fff9ef";
+    ctx.font = "bold 21px sans-serif";
+    ctx.fillText(subtitle, (768 - ctx.measureText(subtitle).width) / 2, 103);
+    title.update();
+    const paint = surface(scene, message, "#ffffff");
+    paint.diffuseTexture = title;
+    paint.emissiveTexture = title;
+    paint.disableLighting = true;
+    const mesh = CreatePlane(message, { width: 13.6, height: 2.12 }, scene);
+    mesh.parent = parent;
+    mesh.position.set(0, 5.1, -0.14);
+    mesh.material = paint;
     mesh.isPickable = false;
-    return mesh;
-  }
-  strip("road", -ROAD_EDGE, ROAD_EDGE, 0, road);
-  strip("left snowbank", -ROAD_EDGE - 1.25, -ROAD_EDGE, -0.03, edge);
-  strip("right snowbank", ROAD_EDGE, ROAD_EDGE + 1.25, -0.03, edge);
-  strip("left edge", -ROAD_EDGE + 0.21, -ROAD_EDGE + 0.31, 0.022, stripe);
-  strip("right edge", ROAD_EDGE - 0.31, ROAD_EDGE - 0.21, 0.022, mint);
-
-  const forest = fir(scene, bark, needle, edge);
-  forest.position.set(136, 0, 126);
-  const template = forest.getChildMeshes() as Mesh[];
-  for (let i = 0; i < 86; i++) {
-    const at = (i * 45.638) % LENGTH;
-    const sign = i % 2 ? 1 : -1;
-    const p = pointAt(at, sign * (10 + (i * 17 % 25)));
-    const size = 0.67 + (i * 13 % 26) / 21;
-    const angle = i * 2.4;
-    for (const base of template) {
-      const treePart = base.createInstance(`forest-${i}`);
-      treePart.position.set(p.x, base.position.y * size - 0.18, p.z);
-      treePart.scaling.setAll(size);
-      treePart.rotation.y = base.rotation.y + angle;
-      treePart.isPickable = false;
-    }
-  }
-  for (let i = 0; i < 22; i++) {
-    const p = pointAt(i * 28 + 8, i % 2 ? -8.6 : 8.6);
-    const preset = i % 3 ? mint : stripe;
-    const present = gift(scene, null, preset, gold, new Vector3(p.x, -0.12, p.z), 0.75 + i % 3 * 0.18);
-    present.rotation.y = i * 1.31;
   }
 
-  for (const distance of [0, ...CHECKPOINTS]) {
+  for (const distance of [0, ...CHECKPOINTS, LENGTH]) {
     const p = pointAt(distance);
     const gate = new TransformNode("checkpoint", scene);
-    gate.position.set(p.x, 0, p.z);
+    gate.position.set(p.x, p.y, p.z);
     gate.rotation.y = p.rotation;
-    const main = distance === 0;
-    const pole = main ? stripe : mint;
+    const main = distance === 0 || distance === LENGTH;
     for (const side of [-1, 1]) {
-      box(scene, gate, pole, side * 6.44, 1.87, 0, 0.43, 3.75, 0.44);
-      sphere(scene, gate, gold, side * 6.44, 3.8, 0, 0.48, 0.48, 0.48);
-      if (main) for (let band = 0; band < 5; band++) box(scene, gate, icing, side * 6.44, 0.42 + band * 0.71, 0, 0.452, 0.28, 0.46);
+      const height = main ? 5.8 : 2.55;
+      const bank = side * p.bank * RAIL_LANE;
+      box(scene, gate, bark, side * RAIL_LANE, height / 2 + bank, 0, 0.37, height, 0.39);
+      box(scene, gate, edge, side * RAIL_LANE, height + bank, 0, 0.5, 0.16, 0.51);
+      box(scene, gate, main ? stripe : flag, side * (RAIL_LANE - 0.6), height - 0.64 + bank, 0, 1.05, 0.6, 0.11);
+      sphere(scene, gate, gold, side * RAIL_LANE, height + 0.09 + bank, 0, 0.24, 0.29, 0.25);
     }
     if (main) {
-      box(scene, gate, pole, 0, 3.87, 0, 13.3, 0.59, 0.52);
-      for (let i = 0; i < 14; i++) {
-        box(scene, gate, i % 2 ? icing : stone, (i - 6.5) * 0.89, 0.046, 0, 0.89, 0.048, 1.3);
-        sphere(scene, gate, gold, (i - 6.5) * 0.89, 3.88, -0.28, 0.16, 0.16, 0.16);
+      box(scene, gate, bark, 0, 5.63, 0, RAIL_LANE * 2 + 0.42, 0.24, 0.32).rotation.z = Math.atan(p.bank);
+      banner(gate, distance === 0 ? "FROSTPINE DESCENT" : "FINISH", distance === 0 ? "THE NORTH POLE ALPINE TRAIL" : "SLEIGHED IT");
+      for (let i = 0; i < 18; i++) {
+        const lane = (i - 8.5) * ROAD_EDGE / 9;
+        const paint = box(scene, gate, i % 2 ? edge : stone, lane, p.bank * lane + 0.042, 0, ROAD_EDGE / 9, 0.043, 0.5);
+        paint.rotation.z = Math.atan(p.bank);
       }
     }
   }
 
-  OBSTACLES.forEach((item) => {
+  OBSTACLES.forEach((item, i) => {
     const p = pointAt(item.at, item.lane);
     if (item.type === "tree") {
-      const tree = fir(scene, bark, needle, edge);
-      tree.position.set(p.x, 0, p.z);
-      tree.scaling.setAll(0.9);
+      const tree = makePineVariant(scene, i % 3, pine, true);
+      tree.position.set(p.x, p.y - 0.11, p.z);
+      tree.scaling.setAll(0.72);
+      tree.rotation.y = i;
     } else if (item.type === "rock") {
-      const rock = sphere(scene, null, stone, p.x, 0.43, p.z, 2.7, 1.5, 2.08);
+      const rock = sphere(scene, null, stone, p.x, p.y + 0.45, p.z, 2.7, 1.47, 2.08);
       rock.rotation.y = p.rotation + 0.6;
-      sphere(scene, null, edge, p.x + 0.25, 1.01, p.z, 1.45, 0.43, 1.37);
+      const cap = sphere(scene, null, edge, p.x + 0.18, p.y + 1, p.z, 1.8, 0.48, 1.53);
+      cap.rotation.z = 0.16;
     } else {
+      const fallen = new TransformNode("fallen tree", scene);
+      fallen.position.set(p.x, p.y + 0.39, p.z);
+      fallen.rotation.y = p.rotation;
       const log = CreateCylinder("log", { height: 2.8, diameter: 0.84, tessellation: 9 }, scene);
-      log.position.set(p.x, 0.37, p.z);
-      log.rotation.set(0, p.rotation, Math.PI / 2.08);
+      log.parent = fallen;
+      log.rotation.z = Math.PI / 2.08;
       log.material = bark;
       log.isPickable = false;
+      sphere(scene, fallen, wood, -1.4, 0.1, 0, 0.08, 0.64, 0.68);
+      sphere(scene, fallen, wood, 1.4, -0.1, 0, 0.08, 0.64, 0.68);
+      box(scene, fallen, edge, 0.07, 0.32, 0, 2.39, 0.13, 0.36).rotation.z = -0.064;
     }
   });
-  const prizes = PICKUPS.map((item) => {
+  const prizes = COINS.map((item) => {
     const at = pointAt(item.at, item.lane);
-    const node = new TransformNode(item.type, scene);
-    node.position.set(at.x, 1.33, at.z);
-    if (item.type === "coin") {
-      const disk = CreateCylinder("gingerbread coin", { height: 0.22, diameter: 1.09, tessellation: 14 }, scene);
-      disk.parent = node;
-      disk.material = coin;
-      disk.rotation.x = Math.PI / 2;
-      disk.isPickable = false;
-      for (const side of [-1, 1]) {
-        for (let i = 0; i < 8; i++) {
-          const a = i / 8 * Math.PI * 2;
-          sphere(scene, node, icing, Math.cos(a) * 0.38, Math.sin(a) * 0.38, side * 0.118, 0.091, 0.091, 0.051);
-        }
-      }
-    } else {
-      const mesh = star(scene, gold, 0.82);
-      mesh.parent = node;
-      mesh.rotation.y = at.rotation;
-    }
-    return node;
+    const node = new TransformNode("Gingerbread Coin", scene);
+    node.position.set(at.x, at.y + 1.65, at.z);
+    node.setEnabled(false);
+    return { node, y: at.y + 1.65, heading: at.rotation, tx: at.tx, tz: at.tz, x: at.x, z: at.z, poppedAt: null as number | null };
   });
-  const palette = deerPalette(scene);
+  const coinVisual = new TransformNode("Gingerbread Coin source", scene);
+  gingerbreadCoin(scene, coinVisual, 0.93, cookieRim, bakedCookie, cookieFace, icing);
+  const coinMeshes = coinVisual.getChildMeshes();
+  coinVisual.setEnabled(false);
+  const palette = teamMaterials(scene);
   const scarf = surface(scene, "your scarf", AVATARS.find(({ id }) => id === avatar)!.color);
-  const player = makeDeer(scene, palette, scarf);
+  const player = makeTeam(scene, palette, scarf, true);
   const guests = new Map(opponents.map((racer, i) => {
-    const model = makeDeer(scene, palette, surface(scene, `opponent scarf ${i}`, labels[i % labels.length], 0.13, 0.12));
-    model.root.setEnabled(false);
+    const model = makeTeam(scene, palette, surface(scene, `opponent scarf ${i}`, labels[i % labels.length], 0.14, 0.08), false);
+    model.setEnabled(false);
     return [racer.id, model];
   }));
   const remotes = new Map<string, Remote>();
   const target = Vector3.Zero();
-  let lastProgress = 0;
+  let lastProgress = -1, steer = 0, lookHeading = 0;
 
-  function draw(sim: RaceSimulation, seconds: number, deltaSeconds: number) {
-    const p = pointAt(sim.progress, sim.lane);
-    const behind = pointAt(sim.progress - 7.5, sim.lane * 0.68);
-    const ahead = pointAt(sim.progress + 13.7, sim.lane * 0.27);
-    const ease = sim.progress + 5 < lastProgress ? 1 : Math.min(1, deltaSeconds * 6);
+  function draw(sim: RaceSimulation, seconds: number, deltaSeconds: number, steering: number) {
+    steer += (steering - steer) * Math.min(1, deltaSeconds * 10);
+    const pace = sim.speed / MAX_SPEED;
+    const p = player.animate(sim, seconds, pace, steer);
+    const position = pointAt(sim.progress - 0.41, sim.lane);
+    const ahead = pointAt(sim.progress + 14, sim.lane);
+    const bend = Math.atan2(ahead.x - position.x, ahead.z - position.z) - p.rotation;
+    const look = p.rotation + Math.max(-0.18, Math.min(0.18, Math.atan2(Math.sin(bend), Math.cos(bend)))) + steer * 0.021;
+    const ease = lastProgress < 0 || sim.progress + 5 < lastProgress ? 1 : Math.min(1, deltaSeconds * 16);
     lastProgress = sim.progress;
-    camera.position.x += (behind.x - camera.position.x) * ease;
-    camera.position.z += (behind.z - camera.position.z) * ease;
-    camera.position.y = 4.75;
-    camera.setTarget(target.set(ahead.x, 0.9, ahead.z));
-    player.root.position.set(p.x, 0.05, p.z);
-    player.root.rotation.y = p.rotation;
-    player.run(seconds, sim.speed / MAX_SPEED);
-    prizes.forEach((node, i) => {
-      if (sim.collected.has(i)) { if (node.isEnabled()) node.setEnabled(false); return; }
-      if (PICKUPS[i].at < sim.progress - 15 || PICKUPS[i].at > sim.progress + 105) { if (node.isEnabled()) node.setEnabled(false); return; }
+    lookHeading += Math.atan2(Math.sin(look - lookHeading), Math.cos(look - lookHeading)) * ease;
+    camera.position.set(position.x, position.y + DRIVER_HEIGHT + Math.sin(seconds * 10) * pace * 0.025, position.z);
+    // Ease the look direction without delaying the sleigh or rolling the horizon.
+    camera.setTarget(target.set(
+      camera.position.x + Math.sin(lookHeading) * 14,
+      ahead.y + 1.82,
+      camera.position.z + Math.cos(lookHeading) * 14,
+    ));
+    cheer(sim.progress, seconds);
+    prizes.forEach((prize, i) => {
+      const { node, y, heading, tx, tz, x, z } = prize;
+      if (sim.collected.has(i)) prize.poppedAt ??= seconds;
+      const age = prize.poppedAt === null ? null : seconds - prize.poppedAt;
+      if ((age !== null && age >= 0.49) || COINS[i].at < sim.progress - 16 || COINS[i].at > sim.progress + 99) {
+        if (node.isEnabled()) node.setEnabled(false);
+        return;
+      }
+      if (!node.getChildren().length) {
+        coinMeshes.forEach((mesh) => { mesh.clone(mesh.name, node)?.setEnabled(true); });
+      }
       if (!node.isEnabled()) node.setEnabled(true);
-      node.position.y = 1.35 + Math.sin(seconds * 3 + i) * 0.14;
-      node.rotation.y = seconds * 2.45;
+      if (age !== null) {
+        const t = age / 0.49, shrink = Math.max(0.02, 1 - Math.max(0, t - 0.24) / 0.76);
+        node.position.set(x + tx * age * 4.3, y + 3.9 * (1 - (1 - t) ** 2), z + tz * age * 4.3);
+        node.scaling.setAll(shrink * (1 + Math.sin(Math.min(t * 2.8, 1) * Math.PI) * 0.23));
+        node.rotation.y = heading + age * 9.7;
+      } else {
+        node.position.y = y + Math.sin(seconds * 3.1 + i * 0.25) * 0.12;
+        node.rotation.y = heading + Math.sin(seconds * 2.15 + i * 0.42) * 0.79;
+      }
     });
     for (const [id, model] of guests) {
       const remote = remotes.get(id);
-      if (!remote) continue;
+      if (!remote || Math.abs(remote.progress - sim.progress) > 105) { model.setEnabled(false); continue; }
+      model.setEnabled(true);
       const blend = remote.progress + 24 < remote.current.progress ? 1 : Math.min(1, deltaSeconds * 7);
       remote.current.progress += (remote.progress - remote.current.progress) * blend;
       remote.current.lane += (remote.lane - remote.current.lane) * blend;
-      const at = pointAt(remote.current.progress, remote.current.lane + 0.24);
-      model.root.position.set(at.x, 0.05, at.z);
-      model.root.rotation.y = at.rotation;
-      model.run(seconds, 0.82);
+      model.animate(remote.current, seconds, remote.progress === 0 ? 0 : 0.82);
     }
     scene.render();
   }
 
-  const initial = pointAt(-7.5);
-  camera.position.set(initial.x, 4.75, initial.z);
   return {
     engine,
     draw,
@@ -212,7 +218,6 @@ export function createRaceWorld(canvas: HTMLCanvasElement, avatar: Avatar, oppon
       positions.forEach(({ id, progress, lane }) => {
         const model = guests.get(id);
         if (!model) return;
-        if (!model.root.isEnabled()) model.root.setEnabled(true);
         const previous = remotes.get(id);
         remotes.set(id, { progress, lane, current: previous?.current ?? { progress, lane } });
       });

@@ -1,8 +1,10 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { buyItem, chooseSize, ITEMS, placeItem, removeItem, SHOP, slotsFor, TREES, type Item, type Save, type TreeSize } from "@/lib/game";
+import { buyItem, chooseSize, ITEMS, placeItem, PORTRAIT_COINS, removeItem, SHOP, slotsFor, TREES, type Item, type Save, type TreeSize } from "@/lib/game";
 import { writeSave } from "@/lib/browser-save";
+import { FestiveIcon } from "./festive-icon";
 import { createTreeWorld } from "./tree-world";
 
 export default function TreeWorkshop({ save, back }: { save: Save; back: () => void }) {
@@ -13,6 +15,7 @@ export default function TreeWorkshop({ save, back }: { save: Save; back: () => v
   const [source, setSource] = useState("");
   const [lit, setLit] = useState(false);
   const [ready, setReady] = useState(false);
+  const [previews, setPreviews] = useState<Partial<Record<Item, string>>>({});
   const [sceneError, setSceneError] = useState("");
   const [note, setNote] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -26,6 +29,7 @@ export default function TreeWorkshop({ save, back }: { save: Save; back: () => v
   useEffect(() => {
     const node = canvas.current;
     if (!node) return;
+    let active = true;
     let observer: ResizeObserver | undefined;
     const frame = requestAnimationFrame(() => {
       try {
@@ -34,12 +38,18 @@ export default function TreeWorkshop({ save, back }: { save: Save; back: () => v
         observer = new ResizeObserver(() => view.resize());
         observer.observe(node);
         setReady(true);
+        void view.previews().then((images) => {
+          if (active) setPreviews(images);
+        }).catch((cause: unknown) => {
+          if (active) console.warn("Ornament previews couldn't be rendered", cause);
+        });
       } catch (cause) {
         console.error("Workshop renderer couldn't start", cause);
         setSceneError("WebGL could not start. You can still edit the layout, but preview and export need WebGL.");
       }
     });
     return () => {
+      active = false;
       cancelAnimationFrame(frame);
       observer?.disconnect();
       world.current?.dispose();
@@ -103,22 +113,8 @@ export default function TreeWorkshop({ save, back }: { save: Save; back: () => v
         <button className="button quiet" onClick={back}>Back to the lodge</button>
       </div>
       <div className="workshop-grid">
-        <section className="workshop-preview" aria-label="Tree preview and postcard">
-          <div className="tree-frame">
-            <canvas ref={canvas} className="tree-canvas" aria-label="Your decorated 3D Christmas tree" />
-            <p className="preview-stamp">{lit ? "Reindeer Rush · Christmas 2026" : "Drag to orbit · Tap a snap point"}</p>
-            {sceneError && <p className="canvas-message" role="alert">{sceneError}</p>}
-          </div>
-          <div className="postcard-actions">
-            <button className="button primary" onClick={lightUp} disabled={!ready || exporting}>Light It Up</button>
-            {file && <button className="button secondary" onClick={download}>Download PNG</button>}
-            {canShare && <button className="button secondary" onClick={() => {
-              void navigator.share({ files: [file], title: "My Reindeer Rush tree" }).catch(() => {});
-            }}>Share postcard</button>}
-          </div>
-        </section>
         <section className="panel decorate" aria-label="Tree shop">
-          <div className="split"><h2>Your workshop</h2><span className="coin-pill"><span aria-hidden="true">{"\u{1F36A}"}</span> {save.coins} <span className="wallet-label">Gingerbread Coins</span></span></div>
+          <div className="split"><h2>Your workshop</h2><span className="coin-pill"><FestiveIcon glyph="coin" /> {save.coins} <span className="wallet-label">Gingerbread Coins</span></span></div>
           <fieldset>
             <legend>Tree size</legend>
             <div className="sizes">
@@ -129,6 +125,7 @@ export default function TreeWorkshop({ save, back }: { save: Save; back: () => v
                   disabled={!owned && save.coins < tree.price}
                   onClick={() => { setSlotId(""); edit((value) => chooseSize(value, size), `${tree.name} tree selected.`); }}>
                   <strong>{tree.name}</strong><small>{tree.slots} branches{!owned ? ` · ${tree.price} coins` : ""}</small>
+                  <small>{size === "small" ? "Classic height" : size === "medium" ? "Taller" : "Tallest"}</small>
                 </button>;
               })}
             </div>
@@ -137,7 +134,8 @@ export default function TreeWorkshop({ save, back }: { save: Save; back: () => v
             <legend>Decorations</legend>
             <div className="shop-items">
               {ITEMS.map((item) => <button key={item} type="button" aria-pressed={selection === item} onClick={() => select(item)}>
-                <span className="item-icon" style={{ color: SHOP[item].color }} aria-hidden="true">{SHOP[item].icon}</span>
+                <span className="item-icon">{previews[item] &&
+                  <Image src={previews[item]} alt="" width={58} height={58} unoptimized />}</span>
                 <span>{SHOP[item].name}</span><small>{save.inventory[item] ?? 0} owned</small>
               </button>)}
             </div>
@@ -169,7 +167,23 @@ export default function TreeWorkshop({ save, back }: { save: Save; back: () => v
               <button className="button quiet compact" disabled={!save.layout[selectedSlot.id]}
                 onClick={() => edit((value) => removeItem(value, selectedSlot.id), "Decoration removed.")}>Remove</button>
             </div>
-            <p role="status" className="shop-note">{note || "Collect six stars in a race to put your avatar beside your tree."}</p>
+            <p role="status" className="shop-note">{note || (save.profile.avatar === "snowman"
+              ? "Spend Gingerbread Coins on a taller tree or more decorations."
+              : `Pick up ${PORTRAIT_COINS} Gingerbread Coins in one race to put your avatar beside your tree.`)}</p>
+          </div>
+        </section>
+        <section className="workshop-preview" aria-label="Tree preview and postcard">
+          <div className="tree-frame">
+            <canvas ref={canvas} className="tree-canvas" aria-label="Your decorated 3D Christmas tree in a Christmas cottage" />
+            <p className="preview-stamp">{lit ? "Reindeer Rush · Christmas 2026" : "Drag to orbit · Tap a snap point"}</p>
+            {sceneError && <p className="canvas-message" role="alert">{sceneError}</p>}
+          </div>
+          <div className="postcard-actions">
+            <button className="button primary" onClick={lightUp} disabled={!ready || exporting}>Light It Up</button>
+            {file && <button className="button secondary" onClick={download}>Download PNG</button>}
+            {canShare && <button className="button secondary" onClick={() => {
+              void navigator.share({ files: [file], title: "My Reindeer Rush tree" }).catch(() => {});
+            }}>Share postcard</button>}
           </div>
         </section>
       </div>

@@ -2,8 +2,8 @@ import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { activeHeat, announceFinal, boardsFor, joinQueue, recordSolo, roomFor, startFinal, submitHeat, tick } from "@/lib/event";
 import { changeEvent, getEventStore } from "@/lib/event-store";
-import { CHECKPOINTS, RACE_LIMIT_MS, type Racer } from "@/lib/game";
-import { LENGTH, MAX_LANE, PICKUPS } from "@/lib/track";
+import { CHECKPOINTS, COURSE_ID, RACE_LIMIT_MS, type Racer } from "@/lib/game";
+import { COINS, LENGTH, MAX_LANE } from "@/lib/track";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,8 +15,7 @@ const profileSchema = z.object({
 });
 const reports = z.object({
   elapsedMs: z.number().int().min(0).max(RACE_LIMIT_MS),
-  coins: z.number().int().min(0).max(PICKUPS.filter(({ type }) => type === "coin").length),
-  stars: z.number().int().min(0).max(PICKUPS.filter(({ type }) => type === "star").length),
+  coins: z.number().int().min(0).max(COINS.length),
   resets: z.number().int().min(0).max(30),
   checkpoints: z.array(z.number().int()).length(CHECKPOINTS.length),
 });
@@ -73,6 +72,9 @@ export async function POST(request: Request) {
     input = JSON.parse(raw);
   } catch {
     return json({ error: "Invalid JSON." }, 400);
+  }
+  if (!input || typeof input !== "object" || !("course" in input) || input.course !== COURSE_ID) {
+    return json({ error: "The race course has changed. Refresh the game to race on the current course." }, 409);
   }
   const parsed = actions.safeParse(input);
   if (!parsed.success) return json({ error: "Invalid race request." }, 422);

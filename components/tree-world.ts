@@ -6,174 +6,116 @@ import "@babylonjs/core/Culling/ray";
 import { PointerEventTypes } from "@babylonjs/core/Events/pointerEvents";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Camera } from "@babylonjs/core/Cameras/camera";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
+import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { PointLight } from "@babylonjs/core/Lights/pointLight";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
-import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
+import { CreateTorus } from "@babylonjs/core/Meshes/Builders/torusBuilder";
+import { CreateTube } from "@babylonjs/core/Meshes/Builders/tubeBuilder";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
-import { AVATARS, ITEMS, SHOP, TREES, slotsFor, type Item, type Save } from "@/lib/game";
-import { box, deerPalette, gift, makeDeer, sphere, star, surface } from "./models";
+import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
+import { AVATARS, TREES, slotsFor, type Item, type Save } from "@/lib/game";
+import { deerPalette, makeDeer, sphere, surface } from "./models";
+import { addCottage } from "./cottage";
+import { createGarland, createOrnament, ornamentPalette, renderOrnamentPreviews } from "./ornaments";
+import { addWorkshopFir } from "./workshop-fir";
+import { cottagePresents } from "./workshop-presents";
 
-function evergreen(scene: Scene, parent: TransformNode) {
-  const colors = ["#10483b", "#196049", "#1c7456", "#258367", "#2b8c6b"];
-  for (const [tone, hex] of colors.entries()) {
-    const positions: number[] = [];
-    const indices: number[] = [];
-    for (let row = 0; row < 16; row++) {
-      const height = 0.71 + row * 0.167;
-      const count = Math.round(15 - row / 2.4);
-      for (let b = 0; b < count; b++) {
-        if ((row * 7 + b * 3) % colors.length !== tone) continue;
-        const angle = b * Math.PI * 2 / count + row * 2.41;
-        const sway = Math.sin(row * 8.7 + b * 3.99);
-        const radius = (1.55 - (height - 0.61) * 0.52) * (1 + sway * 0.11);
-        const width = (0.34 - row * 0.0107) * (1 + sway * 0.08);
-        for (let layer = 0; layer < 4; layer++) {
-          const a = angle + 0.19 * (layer - 1.5);
-          const r = radius * (1 - 0.08 * layer);
-          const x = Math.sin(a), z = Math.cos(a);
-          const base = positions.length / 3;
-          const y = height + layer * 0.027;
-          positions.push(
-            x * r * 0.14, y + 0.17, z * r * 0.14,
-            x * r * 0.51 + z * width, y - 0.06, z * r * 0.51 - x * width,
-            x * r * 0.61, y + 0.20, z * r * 0.61,
-            x * r * 0.6 - z * width, y - 0.09, z * r * 0.6 + x * width,
-            x * r, y - 0.12 + sway * 0.095, z * r,
-          );
-          indices.push(base, base + 1, base + 2, base, base + 2, base + 3, base + 1, base + 4, base + 2, base + 2, base + 4, base + 3);
-        }
-      }
-    }
-    const mesh = new Mesh(`evergreen layer ${tone}`, scene);
-    const data = new VertexData();
-    const normals: number[] = [];
-    VertexData.ComputeNormals(positions, indices, normals);
-    data.positions = positions;
-    data.indices = indices;
-    data.normals = normals;
-    data.applyToMesh(mesh);
-    mesh.material = surface(scene, `pine shade ${tone}`, hex, 0, 0.13);
-    mesh.material.backFaceCulling = false;
-    mesh.parent = parent;
-    mesh.isPickable = false;
-  }
-}
+const FOCUS_Y = 2.19;
 
 export function createTreeWorld(canvas: HTMLCanvasElement, onPick: (slot: string) => void) {
   const engine = new Engine(canvas, true, { preserveDrawingBuffer: true, stencil: false, powerPreference: "low-power" });
   engine.setHardwareScalingLevel(1 / Math.min(1.6, window.devicePixelRatio));
   const scene = new Scene(engine);
-  scene.clearColor = Color4.FromColor3(Color3.FromHexString("#112641"), 1);
+  scene.clearColor = Color4.FromColor3(Color3.FromHexString("#c2966e"), 1);
   scene.skipPointerMovePicking = true;
-  const camera = new ArcRotateCamera("postcard camera", 1.36, 1.34, 8.23, new Vector3(0, 1.63, 0), scene);
-  camera.fov = 0.71;
-  camera.lowerRadiusLimit = 5.5;
-  camera.upperRadiusLimit = 10.1;
-  camera.lowerBetaLimit = 0.69;
-  camera.upperBetaLimit = 1.53;
+  const camera = new ArcRotateCamera("cottage postcard camera", Math.PI / 2, 1.43, 7.9, new Vector3(0, FOCUS_Y, 0), scene);
+  camera.fov = 0.66;
+  camera.minZ = 0.15;
+  camera.maxZ = 45;
+  camera.lowerAlphaLimit = 1.03;
+  camera.upperAlphaLimit = 2.12;
+  camera.lowerBetaLimit = 1.02;
+  camera.upperBetaLimit = 1.51;
   camera.panningSensibility = 0;
   camera.wheelDeltaPercentage = 0.021;
   camera.attachControl(canvas, true);
-  const fill = new HemisphericLight("soft blue sky", new Vector3(-0.18, 1, 0.28), scene);
-  fill.groundColor = Color3.FromHexString("#659ac2");
-  fill.intensity = 0.67;
-  const warm = new PointLight("workshop window", new Vector3(-2.4, 4.3, 3.6), scene);
-  warm.intensity = 0.83;
-  warm.diffuse = Color3.FromHexString("#ffd5a3");
-  const rim = new PointLight("winter rim", new Vector3(2.7, 3.8, -2.8), scene);
-  rim.intensity = 0.44;
-  rim.diffuse = Color3.FromHexString("#9fd7ff");
-  const bark = surface(scene, "trunk", "#775742");
-  const snow = surface(scene, "snow", "#b8d7f1", 0.09);
+  const fill = new HemisphericLight("warm interior bounce", new Vector3(-0.2, 1, 0.7), scene);
+  fill.groundColor = Color3.FromHexString("#a78771");
+  fill.diffuse = Color3.FromHexString("#fff1d9");
+  fill.intensity = 0.69;
+  const key = new DirectionalLight("golden overhead room light", new Vector3(-0.34, -0.67, -0.56), scene);
+  key.position.set(4, 7, 6);
+  key.diffuse = Color3.FromHexString("#fff0df");
+  key.intensity = 0.59;
+  key.shadowFrustumSize = 15;
+  key.shadowMinZ = 0.5;
+  key.shadowMaxZ = 25;
+  const lamp = new PointLight("cottage lamp", new Vector3(3.62, 3.27, -3.63), scene);
+  lamp.diffuse = Color3.FromHexString("#ffcc8b");
+  lamp.intensity = 0.42;
+  const hearth = new PointLight("amber hearth", new Vector3(-3.14, 0.9, -2.92), scene);
+  hearth.diffuse = Color3.FromHexString("#ffae67");
+  hearth.intensity = 0.46;
+  const animateCottage = addCottage(scene, hearth);
+  const shadows = new ShadowGenerator(1024, key);
+  shadows.usePoissonSampling = true;
+  shadows.bias = 0.0015;
+  shadows.normalBias = 0.025;
+  const finishes = ornamentPalette(scene);
   const base = surface(scene, "midnight blue", "#273e65", 0.26);
-  const gold = surface(scene, "warm gold", "#ffd387", 0.69, 0.16);
   const cream = surface(scene, "cream icing", "#fff0cf", 0.04, 0.23);
-  const pine = surface(scene, "distant trees", "#1c3553", 0, 0.12);
-  const ruby = surface(scene, "red wrapping paper", "#b13864", 0.18);
-  const teal = surface(scene, "teal wrapping paper", "#209e8e", 0.18);
-  const guide = surface(scene, "empty snap point", "#c5fff1", 0.1, 0.72);
+  const guide = surface(scene, "empty hanging point", "#a9d7ba", 0.22, 0.16);
   const occupied = surface(scene, "occupied snap point", "#ffd387", 0.1, 0.4);
-  const cookie = surface(scene, "gingerbread", "#c47c43", 0.11);
-  const itemMaterials = Object.fromEntries(ITEMS.map((item) =>
-    [item, surface(scene, item, SHOP[item].color, 0.93, item === "star" ? 0.29 : 0)])) as Record<Item, typeof gold>;
   const colours = Object.fromEntries(AVATARS.map(({ id, color }) => [id, surface(scene, `avatar ${id}`, color)]));
   const deer = deerPalette(scene);
 
-  const ground = CreateGround("blue snowfield", { width: 31, height: 25 }, scene);
-  ground.position.y = -0.255;
-  ground.material = surface(scene, "snow under moonlight", "#1c3350");
-  ground.isPickable = false;
-  const pedestal = CreateCylinder("postcard base", { height: 0.20, diameter: 5.0, tessellation: 52 }, scene);
-  pedestal.material = base;
-  pedestal.position.y = -0.15;
-  pedestal.isPickable = false;
-  const snowDisk = CreateCylinder("snow carpet", { height: 0.12, diameter: 4.97, tessellation: 52 }, scene);
-  snowDisk.material = snow;
-  snowDisk.position.y = -0.011;
-  snowDisk.isPickable = false;
-  for (let i = 0; i < 13; i++) {
-    const a = (2.3 + i * 0.188);
-    const height = 0.82 + (i * 7 % 10) * 0.17;
-    const background = CreateCylinder("silhouette", { height, diameterTop: 0, diameterBottom: height * 0.58, tessellation: 6 }, scene);
-    background.position.set(Math.sin(a) * 5.7, height / 2 - 0.24, Math.cos(a) * 5.7);
-    if (i > 6) background.position.x = -5.3 + (i - 7) * 0.81;
-    background.position.z = -4.9 - (i % 2) * 0.55;
-    background.material = pine;
-    background.isPickable = false;
+  const basket = CreateCylinder("woven tree collar", { height: 0.28, diameterTop: 0.57, diameterBottom: 0.72, tessellation: 18 }, scene);
+  basket.position.y = 0.14;
+  const wicker = surface(scene, "wicker at the tree base", "#966640", 0.11);
+  basket.material = wicker;
+  basket.isPickable = false;
+  const reed = surface(scene, "honey brown basket reeds", "#b18559", 0.17);
+  for (let row = 0; row < 9; row++) {
+    const weave = CreateTorus("woven willow ring", { diameter: 0.714 - row * 0.0165, thickness: 0.015, tessellation: 38 }, scene);
+    weave.position.y = 0.026 + row * 0.028;
+    weave.material = row % 3 ? reed : wicker;
+    weave.isPickable = false;
+    weave.receiveShadows = true;
   }
-  for (let i = 0; i < 31; i++) {
-    const x = Math.sin(i * 154.61) * 5.1;
-    const y = 0.35 + ((i * 17) % 29) * 0.18;
-    const size = 0.024 + (i % 3) * 0.015;
-    sphere(scene, null, i % 4 ? cream : gold, x, y, -4.4 - i % 3, size, size, size);
-  }
-  gift(scene, null, ruby, gold, new Vector3(-0.95, 0.03, 1.36), 0.51).rotation.y = 0.35;
-  gift(scene, null, teal, cream, new Vector3(0.8, 0.03, 1.31), 0.59).rotation.y = -0.21;
-  gift(scene, null, teal, gold, new Vector3(-1.48, 0.03, 0.51), 0.40).rotation.y = 0.37;
+  cottagePresents(scene).forEach((parcel) => {
+    parcel.getChildMeshes().forEach((mesh) => { shadows.addShadowCaster(mesh); mesh.receiveShadows = true; });
+  });
 
   const root = new TransformNode("tree", scene);
-  const trunk = CreateCylinder("trunk", { height: 2.8, diameterTop: 0.06, diameterBottom: 0.29, tessellation: 10 }, scene);
-  trunk.parent = root;
-  trunk.position.y = 1.41;
-  trunk.material = bark;
-  trunk.isPickable = false;
-  evergreen(scene, root);
+  addWorkshopFir(scene, root);
+  root.getChildMeshes().forEach((mesh) => shadows.addShadowCaster(mesh));
+  shadows.addShadowCaster(basket);
   let decor = new TransformNode("decorations", scene);
-  decor.parent = root;
   let actor = new TransformNode("portrait avatar", scene);
-  const bulbs = [
-    surface(scene, "soft gold bulbs", "#ffcf7b", 0.4, 0.2),
-    surface(scene, "ruby bulbs", "#fa637c", 0.4, 0.2),
-    surface(scene, "mint bulbs", "#78f3ce", 0.4, 0.2),
-  ];
-
-  function garland(item: Item) {
-    if (item === "lights") {
-      for (let i = 0; i < 49; i++) {
-        const y = 0.77 + i / 48 * 2.29;
-        const angle = i / 48 * Math.PI * 2 * 3.9;
-        const radius = 1.58 - (y - 0.61) * 0.52;
-        sphere(scene, decor, bulbs[i % bulbs.length], Math.sin(angle) * radius, y, Math.cos(angle) * radius, 0.087, 0.105, 0.087);
-      }
-    } else {
-      for (let i = 0; i < 68; i++) {
-        const y = 0.80 + i / 67 * 2.21;
-        const angle = i / 67 * Math.PI * 2 * 3.7;
-        const radius = 1.57 - (y - 0.61) * 0.52;
-        const piece = box(scene, decor, gold, Math.sin(angle) * radius, y, Math.cos(angle) * radius, 0.28, 0.046, 0.072);
-        piece.rotation.set(0, angle, -0.18);
-      }
-    }
+  let disposed = false;
+  let previewsJob: Promise<Partial<Record<Item, string>>> | undefined;
+  let idealRadius = camera.radius;
+  function fit() {
+    const aspect = engine.getRenderWidth() / Math.max(1, engine.getRenderHeight());
+    const zoom = camera.radius / idealRadius;
+    camera.fovMode = aspect < 0.88 ? Camera.FOVMODE_HORIZONTAL_FIXED : Camera.FOVMODE_VERTICAL_FIXED;
+    camera.fov = aspect < 0.88 ? 0.84 : 0.72;
+    idealRadius = (aspect < 0.88 ? 6.77 : 8.17) + (aspect < 0.73 ? (0.73 - aspect) * 1.15 : 0);
+    camera.lowerRadiusLimit = idealRadius * (aspect < 0.88 ? 0.87 : 0.96);
+    camera.upperRadiusLimit = idealRadius * 1.17;
+    camera.radius = Math.max(camera.lowerRadiusLimit, Math.min(camera.upperRadiusLimit, idealRadius * zoom));
+    camera.target.y = FOCUS_Y;
   }
+  fit();
 
   function portrait(save: Save) {
-    if (!save.avatarUnlocked) return;
+    if (!save.avatarUnlocked || save.profile.avatar === "snowman") return;
     const avatar = save.profile.avatar;
     const tint = colours[avatar];
-    actor.position.set(1.69, 0.04, 0.65);
+    actor.position.set(1.83, 0.04, 0.65);
     actor.rotation.y = 0.24;
     if (avatar === "rudolph") {
       const model = makeDeer(scene, deer, tint);
@@ -181,21 +123,14 @@ export function createTreeWorld(canvas: HTMLCanvasElement, onPick: (slot: string
       model.root.scaling.setAll(0.49);
       return;
     }
-    if (avatar === "snowman") {
-      sphere(scene, actor, cream, 0, 0.34, 0, 0.58, 0.65, 0.58);
-      sphere(scene, actor, cream, 0, 0.79, 0, 0.43, 0.43, 0.43);
-      sphere(scene, actor, tint, 0, 0.60, 0, 0.49, 0.15, 0.5);
-      sphere(scene, actor, cookie, 0, 0.79, 0.24, 0.09, 0.09, 0.22);
-    } else {
-      sphere(scene, actor, tint, 0, 0.36, 0, 0.57, 0.71, 0.45);
-      sphere(scene, actor, cream, 0, 0.79, 0, 0.40, 0.43, 0.41);
-      const hat = CreateCylinder("hat", { height: 0.41, diameterBottom: 0.45, diameterTop: 0, tessellation: 12 }, scene);
-      hat.parent = actor;
-      hat.position.y = 1.09;
-      hat.material = tint;
-      hat.isPickable = false;
-      sphere(scene, actor, cream, 0, 1.31, 0, 0.115, 0.115, 0.115);
-    }
+    sphere(scene, actor, tint, 0, 0.36, 0, 0.57, 0.71, 0.45);
+    sphere(scene, actor, cream, 0, 0.79, 0, 0.40, 0.43, 0.41);
+    const hat = CreateCylinder("hat", { height: 0.41, diameterBottom: 0.45, diameterTop: 0, tessellation: 12 }, scene);
+    hat.parent = actor;
+    hat.position.y = 1.09;
+    hat.material = tint;
+    hat.isPickable = false;
+    sphere(scene, actor, cream, 0, 1.31, 0, 0.115, 0.115, 0.115);
     for (const sign of [-1, 1]) sphere(scene, actor, base, 0.074 * sign, 0.855, 0.184, 0.061, 0.055, 0.053);
   }
 
@@ -203,73 +138,91 @@ export function createTreeWorld(canvas: HTMLCanvasElement, onPick: (slot: string
     const slot = event.pickInfo?.pickedMesh?.metadata?.slot as string | undefined;
     if (slot) onPick(slot);
   }, PointerEventTypes.POINTERTAP);
-  engine.runRenderLoop(() => scene.render());
+  const start = performance.now();
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const visibility = new IntersectionObserver(([entry]) => {
+    if (entry) stageVisible = entry.isIntersecting;
+  });
+  let stageVisible = true;
+  visibility.observe(canvas);
+  animateCottage(0);
+  engine.runRenderLoop(() => {
+    if (!stageVisible) return;
+    if (!reduceMotion.matches) animateCottage((performance.now() - start) / 1000);
+    scene.render();
+  });
 
   return {
-    resize() { engine.resize(); },
+    resize() { engine.resize(); fit(); },
+    previews() { return previewsJob ??= renderOrnamentPreviews(engine, canvas); },
     update(save: Save, markerIds: string[], lit: boolean) {
       decor.dispose();
       actor.dispose();
       decor = new TransformNode("decorations", scene);
-      decor.parent = root;
       actor = new TransformNode("portrait avatar", scene);
-      root.scaling.setAll(TREES[save.size].scale);
-      warm.intensity = lit ? 1.11 : 0.83;
-      bulbs.forEach((light) => { light.emissiveColor = light.diffuseColor.scale(lit ? 1 : 0.24); });
+      const { height } = TREES[save.size];
+      root.scaling.y = height;
+      finishes.bulbs.forEach((light) => { light.emissiveIntensity = lit ? 1.35 : 0.13; });
       for (const slot of slotsFor(save.size)) {
         const item = save.layout[slot.id];
-        if (item) {
-          if (slot.type === "wrap") garland(item);
-          if (slot.type === "bauble") {
-            if (item === "gingerbread") {
-              const ornament = CreateCylinder("cookie ornament", { height: 0.07, diameter: 0.26, tessellation: 12 }, scene);
-              ornament.parent = decor;
-              ornament.position.set(slot.x, slot.y, slot.z);
-              ornament.rotation.x = Math.PI / 2;
-              ornament.material = itemMaterials[item];
-              ornament.isPickable = false;
-              sphere(scene, decor, cream, slot.x, slot.y, slot.z + 0.043, 0.069, 0.069, 0.035);
-            } else {
-              sphere(scene, decor, itemMaterials[item], slot.x, slot.y, slot.z, 0.25, 0.25, 0.25);
-              box(scene, decor, gold, slot.x, slot.y + 0.131, slot.z, 0.065, 0.036, 0.065);
-            }
+        const mark = (mesh: Mesh) => {
+          if (!lit && markerIds.includes(slot.id)) {
+            mesh.isPickable = true;
+            mesh.metadata = { slot: slot.id };
           }
-          if (item === "star") {
-            const topper = star(scene, itemMaterials.star, 0.31);
-            topper.parent = decor;
-            topper.position.set(slot.x, slot.y + 0.02, slot.z);
-            topper.rotation.y = Math.PI + 0.18;
+        };
+        if (item === "lights" || item === "tinsel") {
+          const path = Array.from({ length: 164 }, (_, i) => {
+            const t = i / 163;
+            const y = 0.78 + t * 2.37;
+            const angle = t * Math.PI * 7.65;
+            const radius = (1.36 - (y - 0.74) * 0.399) * (0.94 + Math.cos(angle * 2.2) * 0.07);
+            return new Vector3(Math.sin(angle) * radius, (y + Math.sin(angle * 2.25) * 0.052) * height, Math.cos(angle) * radius);
+          });
+          createGarland(scene, item, finishes, path, 42).parent = decor;
+        } else if (item) {
+          const ornament = createOrnament(scene, item, finishes);
+          ornament.parent = decor;
+          const hangs = slot.type === "bauble";
+          const drop = item === "gingerbread" ? 0.386 : 0.366;
+          ornament.position.set(slot.x, slot.y - (hangs ? drop : 0.14), slot.z);
+          ornament.rotation.y = slot.angle;
+          if (hangs) {
+            const path = [
+              new Vector3(slot.x * 0.988, slot.y + 0.011, slot.z * 0.988),
+              new Vector3(slot.x, slot.y - 0.023, slot.z),
+              new Vector3(slot.x + Math.cos(slot.angle) * 0.023, slot.y - 0.059, slot.z - Math.sin(slot.angle) * 0.023),
+              new Vector3(slot.x, slot.y - 0.089, slot.z),
+            ];
+            const hook = CreateTube("hook fixed to the fir bough", { path, radius: 0.009, tessellation: 6 }, scene);
+            hook.parent = decor;
+            hook.material = finishes.gold;
+            hook.isPickable = false;
+            mark(hook);
           }
-          if (item === "crown") {
-            const band = CreateCylinder("champion crown", { height: 0.23, diameter: 0.43, tessellation: 10 }, scene);
-            band.parent = decor;
-            band.position.set(slot.x, slot.y, slot.z);
-            band.material = gold;
-            band.isPickable = false;
-            for (let i = 0; i < 5; i++) {
-              const angle = i * Math.PI * 2 / 5;
-              sphere(scene, decor, gold, Math.sin(angle) * 0.19, slot.y + 0.17, Math.cos(angle) * 0.19, 0.12, 0.22, 0.12);
-            }
-          }
+          ornament.getChildMeshes().forEach((mesh) => { if (mesh instanceof Mesh) mark(mesh); });
         }
-        if (!lit && markerIds.includes(slot.id)) {
-          const marker = sphere(scene, decor, item ? occupied : guide, slot.x, slot.y, slot.z, 0.18, 0.18, 0.18);
-          marker.position.x *= 1.19;
-          marker.position.z *= 1.19;
-          marker.isPickable = true;
-          marker.metadata = { slot: slot.id };
+        if (!lit && markerIds.includes(slot.id) && (!item || slot.type === "wrap")) {
+          const marker = CreateTorus("decoration snap point", { diameter: 0.178, thickness: 0.021, tessellation: 19 }, scene);
+          marker.parent = decor;
+          marker.position.set(slot.x, slot.y - (slot.type === "bauble" ? 0.14 : 0), slot.z);
+          marker.rotation.set(Math.PI / 2, slot.angle, 0);
+          marker.material = item ? occupied : guide;
+          mark(marker);
         }
       }
       portrait(save);
     },
     frame() {
       camera.inertialAlphaOffset = camera.inertialBetaOffset = camera.inertialRadiusOffset = 0;
-      camera.target.set(0, 1.70, 0);
-      camera.alpha = 1.33;
-      camera.beta = 1.34;
-      camera.radius = Math.max(8.25, 8.3 * canvas.height / canvas.width);
+      camera.target.set(0, FOCUS_Y, 0);
+      camera.alpha = Math.PI / 2;
+      camera.beta = 1.43;
+      camera.radius = idealRadius;
     },
-    screenshot() {
+    async screenshot() {
+      await scene.whenReadyAsync();
+      if (disposed) throw new Error("The workshop closed.");
       scene.render();
       const postcard = document.createElement("canvas");
       postcard.width = canvas.width;
@@ -278,9 +231,9 @@ export function createTreeWorld(canvas: HTMLCanvasElement, onPick: (slot: string
       const ctx = postcard.getContext("2d");
       if (!ctx) return Promise.reject(new Error("Couldn't create a PNG."));
       ctx.drawImage(canvas, 0, 0);
-      ctx.fillStyle = "#101a2d";
+      ctx.fillStyle = "#482f29";
       ctx.fillRect(0, canvas.height, postcard.width, caption);
-      ctx.fillStyle = "#b2f2d5";
+      ctx.fillStyle = "#fff0cc";
       ctx.font = `700 ${Math.round(caption * 0.32)}px system-ui, sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -290,6 +243,8 @@ export function createTreeWorld(canvas: HTMLCanvasElement, onPick: (slot: string
       });
     },
     dispose() {
+      disposed = true;
+      visibility.disconnect();
       scene.onPointerObservable.remove(picked);
       engine.dispose();
     },

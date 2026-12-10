@@ -7,6 +7,7 @@ import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
+import type { Material } from "@babylonjs/core/Materials/material";
 import type { Scene } from "@babylonjs/core/scene";
 
 export function surface(scene: Scene, name: string, hex: string, shine = 0, emit = 0) {
@@ -19,7 +20,7 @@ export function surface(scene: Scene, name: string, hex: string, shine = 0, emit
   return material;
 }
 
-export function box(scene: Scene, parent: TransformNode | null, material: StandardMaterial,
+export function box(scene: Scene, parent: TransformNode | null, material: Material,
   x: number, y: number, z: number, width: number, height: number, depth: number) {
   const mesh = CreateBox(material.name, { width, height, depth }, scene);
   mesh.parent = parent;
@@ -29,7 +30,7 @@ export function box(scene: Scene, parent: TransformNode | null, material: Standa
   return mesh;
 }
 
-export function sphere(scene: Scene, parent: TransformNode | null, material: StandardMaterial,
+export function sphere(scene: Scene, parent: TransformNode | null, material: Material,
   x: number, y: number, z: number, width: number, height: number, depth: number) {
   const mesh = CreateSphere(material.name, { diameterX: width, diameterY: height, diameterZ: depth, segments: 8 }, scene);
   mesh.parent = parent;
@@ -39,26 +40,99 @@ export function sphere(scene: Scene, parent: TransformNode | null, material: Sta
   return mesh;
 }
 
-export function star(scene: Scene, material: StandardMaterial, radius: number) {
-  const vertex = [0, 0, 0];
-  const indices = [];
-  for (let i = 0; i < 10; i++) {
+export function star(scene: Scene, material: Material, radius: number) {
+  const rim = Array.from({ length: 10 }, (_, i) => {
     const a = Math.PI / 2 + i * Math.PI / 5;
-    const r = i % 2 ? radius * 0.46 : radius;
-    vertex.push(Math.cos(a) * r, Math.sin(a) * r, 0);
-    indices.push(0, i + 1, (i + 1) % 10 + 1, 0, (i + 1) % 10 + 1, i + 1);
+    const r = radius * (i % 2 ? 0.46 : 1);
+    return [Math.cos(a) * r, Math.sin(a) * r];
+  });
+  const vertices: number[] = [], indices: number[] = [], colors: number[] = [];
+  function face(a: number[], b: number[], c: number[], tone: number) {
+    const start = vertices.length / 3;
+    vertices.push(...a, ...b, ...c);
+    indices.push(start, start + 1, start + 2);
+    for (let i = 0; i < 3; i++) colors.push(tone, tone, tone, 1);
+  }
+  const lip = radius * 0.12;
+  for (let i = 0; i < rim.length; i++) {
+    const a = rim[i], b = rim[(i + 1) % rim.length];
+    const shade = i % 2 ? 0.79 : 1;
+    face([0, 0, -radius * 0.3], [...a, -lip], [...b, -lip], shade);
+    face([0, 0, radius * 0.3], [...b, lip], [...a, lip], shade);
+    face([...a, -lip], [...b, -lip], [...a, lip], 0.68);
+    face([...b, -lip], [...b, lip], [...a, lip], 0.68);
   }
   const normals: number[] = [];
-  VertexData.ComputeNormals(vertex, indices.filter((_, i) => i % 6 < 3), normals);
-  const mesh = new Mesh("star", scene);
+  VertexData.ComputeNormals(vertices, indices, normals);
+  const mesh = new Mesh("faceted gold star", scene);
   const data = new VertexData();
-  data.positions = vertex;
+  data.positions = vertices;
   data.indices = indices;
   data.normals = normals;
+  data.colors = colors;
   data.applyToMesh(mesh);
   mesh.material = material;
   mesh.isPickable = false;
   return mesh;
+}
+
+export function gingerbreadCoin(scene: Scene, parent: TransformNode, radius: number,
+  edge: Material, baked: Material, faceMaterial: Material, icing: Material) {
+  function disk(material: Material, width: number, thickness: number) {
+    const disk = CreateCylinder(material.name, { height: radius * thickness, diameter: radius * width, tessellation: 25 }, scene);
+    disk.rotation.x = Math.PI / 2;
+    disk.parent = parent;
+    disk.material = material;
+    disk.isPickable = false;
+  }
+  disk(edge, 2, 0.35);
+  disk(baked, 1.87, 0.4);
+  disk(faceMaterial, 1.72, 0.49);
+
+  const points: number[] = [], indices: number[] = [];
+  function piece(x: number, y: number, width: number, height: number, a: number, sign: number) {
+    const start = points.length / 3;
+    const c = Math.cos(a), s = Math.sin(a);
+    for (const depth of [0.246, 0.279]) {
+      for (let i = 0; i < 8; i++) {
+        const angle = i * Math.PI / 4;
+        const u = Math.cos(angle) * width, v = Math.sin(angle) * height;
+        points.push((x + c * u - s * v) * radius, (y + s * u + c * v) * radius, sign * depth * radius);
+      }
+    }
+    for (let i = 0; i < 8; i++) {
+      const next = (i + 1) % 8, a = start + i, b = start + next;
+      if (sign < 0) indices.push(a, b, a + 8, b, b + 8, a + 8);
+      else indices.push(a, a + 8, b, b, a + 8, b + 8);
+      if (i >= 1 && i < 7) {
+        if (sign < 0) indices.push(start + 8, a + 8, b + 8);
+        else indices.push(start + 8, b + 8, a + 8);
+      }
+    }
+  }
+  for (const sign of [-1, 1]) {
+    for (let i = 0; i < 12; i++) {
+      const angle = i * Math.PI / 6;
+      piece(Math.cos(angle) * 0.718, Math.sin(angle) * 0.718, 0.043, 0.043, 0, sign);
+    }
+    piece(0, 0.31, 0.126, 0.126, 0, sign);
+    piece(0, -0.044, 0.079, 0.262, 0, sign);
+    piece(-0.1, 0.049, 0.214, 0.071, 0.23, sign);
+    piece(0.1, 0.049, 0.214, 0.071, -0.23, sign);
+    piece(-0.105, -0.255, 0.068, 0.213, -0.56, sign);
+    piece(0.105, -0.255, 0.068, 0.213, 0.56, sign);
+  }
+  const normals: number[] = [];
+  VertexData.ComputeNormals(points, indices, normals);
+  const relief = new Mesh("raised gingerbread icing", scene);
+  const data = new VertexData();
+  data.positions = points;
+  data.indices = indices;
+  data.normals = normals;
+  data.applyToMesh(relief);
+  relief.parent = parent;
+  relief.isPickable = false;
+  relief.material = icing;
 }
 
 export function deerPalette(scene: Scene) {
