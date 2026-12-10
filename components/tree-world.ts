@@ -237,7 +237,7 @@ export function createTreeWorld(canvas: HTMLCanvasElement, onPick: (slot: string
           if (item === "star") {
             const topper = star(scene, itemMaterials.star, 0.31);
             topper.parent = decor;
-            topper.position.set(slot.x, slot.y + 0.02, slot.z);
+            topper.position.set(slot.x, slot.y + 0.18, slot.z);
             topper.rotation.y = Math.PI + 0.18;
           }
           if (item === "crown") {
@@ -269,7 +269,7 @@ export function createTreeWorld(canvas: HTMLCanvasElement, onPick: (slot: string
       camera.beta = 1.34;
       camera.radius = Math.max(8.25, 8.3 * canvas.height / canvas.width);
     },
-    screenshot(playerName: string) {
+    async screenshot(playerName: string) {
       scene.render();
       const postcard = document.createElement("canvas");
       postcard.width = canvas.width;
@@ -278,16 +278,61 @@ export function createTreeWorld(canvas: HTMLCanvasElement, onPick: (slot: string
       const ctx = postcard.getContext("2d");
       if (!ctx) return Promise.reject(new Error("Couldn't create a PNG."));
       ctx.drawImage(canvas, 0, 0);
-      ctx.fillStyle = "#101a2d";
-      ctx.fillRect(0, canvas.height, postcard.width, caption);
+
+      const name = (playerName.trim() || "Snow Racer").slice(0, 20);
+      const nameX = postcard.width * 0.79;
+      const nameY = postcard.height * 0.23;
+      const availableWidth = postcard.width * 0.38;
+      let nameSize = Math.max(18, Math.round(postcard.width * 0.034));
+      ctx.font = `800 ${nameSize}px system-ui, sans-serif`;
+      while (ctx.measureText(name).width > availableWidth && nameSize > 18) {
+        nameSize -= 1;
+        ctx.font = `800 ${nameSize}px system-ui, sans-serif`;
+      }
+
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.lineWidth = Math.max(3, Math.round(nameSize * 0.12));
+      ctx.strokeStyle = "rgba(16, 26, 45, 0.72)";
+      ctx.fillStyle = "#fff3b0";
+      ctx.shadowColor = "rgba(255, 216, 135, 0.95)";
+      ctx.shadowBlur = Math.max(8, nameSize * 0.5);
+      ctx.font = `800 ${nameSize}px system-ui, sans-serif`;
+      ctx.strokeText(name, nameX, nameY);
+      ctx.fillText(name, nameX, nameY);
+
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "#fff3b0";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillStyle = "#b2f2d5";
-      ctx.font = `700 ${Math.round(caption * 0.29)}px system-ui, sans-serif`;
-      ctx.fillText(playerName.trim() || "Snow Racer", postcard.width / 2, canvas.height + caption * 0.38);
+      const sparkleSize = Math.max(8, Math.round(postcard.width * 0.012));
+      const sparkles = [
+        [nameX - sparkleSize * 1.7, nameY - sparkleSize * 1.1, 1],
+        [nameX + Math.min(ctx.measureText(name).width, availableWidth) + sparkleSize * 1.2, nameY - sparkleSize * 1.45, 0.65],
+        [nameX - sparkleSize * 0.7, nameY + sparkleSize * 1.8, 0.55],
+        [nameX + Math.min(ctx.measureText(name).width, availableWidth) + sparkleSize * 0.7, nameY + sparkleSize * 1.6, 0.75],
+      ] as const;
+      for (const [x, y, scale] of sparkles) {
+        const size = sparkleSize * scale;
+        ctx.beginPath();
+        ctx.moveTo(x, y - size);
+        ctx.lineTo(x + size * 0.24, y - size * 0.24);
+        ctx.lineTo(x + size, y);
+        ctx.lineTo(x + size * 0.24, y + size * 0.24);
+        ctx.lineTo(x, y + size);
+        ctx.lineTo(x - size * 0.24, y + size * 0.24);
+        ctx.lineTo(x - size, y);
+        ctx.lineTo(x - size * 0.24, y - size * 0.24);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      ctx.fillStyle = "#101a2d";
+      ctx.fillRect(0, canvas.height, postcard.width, caption);
       ctx.fillStyle = "#e8eef7";
       ctx.font = `700 ${Math.round(caption * 0.18)}px system-ui, sans-serif`;
-      ctx.fillText("REINDEER RUSH  /  CHRISTMAS 2026", postcard.width / 2, canvas.height + caption * 0.75);
+      ctx.textAlign = "center";
+      ctx.fillText("CHRISTMAS 2026", canvas.width / 2, canvas.height + caption / 2);
       return new Promise<Blob>((resolve, reject) => {
         postcard.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Couldn't create a PNG.")), "image/png");
       });

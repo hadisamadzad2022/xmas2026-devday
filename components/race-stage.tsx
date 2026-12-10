@@ -5,6 +5,7 @@ import { AVATARS, CHECKPOINTS, PENALTY_MS, RACE_LIMIT_MS, formatTime, type Posit
 import { LENGTH, RaceSimulation, startLane } from "@/lib/track";
 import { eventRequest } from "@/lib/client-api";
 import { createRaceWorld } from "./race-world";
+import { RaceSound } from "@/lib/race-sound";
 
 export type LiveHeat = { room: Room; self: string; offset: number };
 const SNAPSHOT_MS = 335;
@@ -44,13 +45,17 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
     let ready = 0, poll: ReturnType<typeof setTimeout> | undefined;
     let ended = false;
     const held = keys.current, pointers = touch.current;
+    const sound = new RaceSound();
+    void sound.unlock();
     const clear = () => { held.clear(); pointers.clear(); };
     const onDown = (event: KeyboardEvent) => {
       if (event.code !== "ArrowLeft" && event.code !== "ArrowRight" && event.code !== "KeyA" && event.code !== "KeyD") return;
       event.preventDefault();
+      void sound.unlock();
       held.add(event.code);
     };
     const onUp = (event: KeyboardEvent) => { held.delete(event.code); };
+    const onPointerDown = () => { void sound.unlock(); };
 
     ready = requestAnimationFrame(() => {
       const start = live ? performance.now() + live.room.startAt - live.offset - Date.now() : performance.now() + 3_000;
@@ -69,6 +74,7 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
       resize.observe(node);
       let previous = performance.now(), drawTime = 0, lastHud = 0, accumulator = 0, flashUntil = 0;
       let message = "";
+      let lastCountdown = 0;
 
       const publish = async () => {
         if (!live || ended) return;
@@ -93,6 +99,16 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
         drawTime += delta;
         const elapsed = Math.max(0, Math.round(now - start));
         const count = Math.max(0, Math.ceil((start - now) / 1000));
+        if (count > 0 && count <= 3) {
+          sound.startRunning();
+          if (count !== lastCountdown) {
+            sound.countdown(count);
+            lastCountdown = count;
+          }
+        } else if (count === 0 && lastCountdown > 0) {
+          sound.go();
+          lastCountdown = 0;
+        }
         if (now >= start) {
           accumulator += Math.min(0.25, Math.max(0, now - Math.max(previous, start)) / 1000);
           const right = held.has("ArrowRight") || held.has("KeyD") || [...pointers.values()].includes(1);
@@ -102,17 +118,21 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
             if (sim.feedback) {
               message = feedback[sim.feedback];
               flashUntil = now + 1_400;
+              if (sim.feedback === "coin" || sim.feedback === "star") sound.coin();
             }
             accumulator -= 1 / 60;
           }
         }
         previous = now;
         if (sim.finished || elapsed > RACE_LIMIT_MS) {
+          if (sim.finished) sound.finish();
+          sound.stopRunning();
           ended = true;
           clearTimeout(poll);
           end.current(sim.finished && elapsed <= RACE_LIMIT_MS ? sim.report(elapsed) : null);
           return;
         }
+        if (now >= start && !sim.finished) sound.startRunning();
         if (now - lastHud >= 65) {
           setHud({
             time: elapsed + sim.resets * PENALTY_MS, progress: sim.progress, coins: sim.coins, stars: sim.stars,
@@ -126,6 +146,7 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
     let observer: ResizeObserver | undefined;
     window.addEventListener("keydown", onDown);
     window.addEventListener("keyup", onUp);
+    window.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("blur", clear);
     document.addEventListener("visibilitychange", clear);
     return () => {
@@ -134,9 +155,11 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
       clearTimeout(poll);
       observer?.disconnect();
       world?.dispose();
+      sound.dispose();
       clear();
       window.removeEventListener("keydown", onDown);
       window.removeEventListener("keyup", onUp);
+      window.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("blur", clear);
       document.removeEventListener("visibilitychange", clear);
     };
