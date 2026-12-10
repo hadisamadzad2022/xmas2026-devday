@@ -43,14 +43,14 @@ export function pointAt(progress: number, lane = 0) {
 export const OBSTACLES = [
   { at: 48, lane: -1.2, type: "log" },
   { at: 81, lane: 4.5, type: "tree" },
-  { at: 139, lane: 1.8, type: "rock" },
+  { at: 139, lane: 1.8, type: "snowman" },
   { at: 204, lane: -3.4, type: "log" },
   { at: 253, lane: 0, type: "tree" },
-  { at: 322, lane: 3.5, type: "rock" },
+  { at: 322, lane: 3.5, type: "lights" },
   { at: 390, lane: -2.8, type: "tree" },
   { at: 444, lane: 1.2, type: "log" },
-  { at: 507, lane: 3.8, type: "rock" },
-  { at: 573, lane: 0, type: "log" },
+  { at: 507, lane: 3.8, type: "elf" },
+  { at: 573, lane: 0, type: "rock" },
 ] as const;
 
 export const PICKUPS = [
@@ -62,7 +62,7 @@ export const PICKUPS = [
   })),
 ];
 
-type Feedback = "reset" | "slow" | "checkpoint" | "coin" | "star";
+type Feedback = "reset" | "bonk" | "slow" | "checkpoint" | "coin" | "star";
 
 export class RaceSimulation {
   progress = 0;
@@ -76,6 +76,7 @@ export class RaceSimulation {
   feedback: Feedback | null = null;
   finished = false;
   jumpHeight = 0;
+  crashTime = 0;
   private jumpTime = 0;
   private offTrack = 0;
   private recovery = 0;
@@ -90,6 +91,8 @@ export class RaceSimulation {
     this.feedback = null;
     this.recovery = Math.max(0, this.recovery - seconds);
     this.jumpTime = Math.max(0, this.jumpTime - seconds);
+    this.crashTime = Math.max(0, this.crashTime - seconds);
+    if (this.crashTime < 0.02) this.crashTime = 0;
     const jumpProgress = 1 - this.jumpTime / 0.78;
     this.jumpHeight = this.jumpTime > 0 ? Math.sin(jumpProgress * Math.PI) * 1.55 : 0;
     this.lane = Math.max(-MAX_LANE, Math.min(MAX_LANE, this.lane + steering * 9.8 * seconds));
@@ -104,7 +107,7 @@ export class RaceSimulation {
     this.progress = Math.min(LENGTH, previous + this.speed * seconds);
     for (const obstacle of OBSTACLES) {
       const gap = Math.abs(this.lane - obstacle.lane);
-      const width = obstacle.type === "log" ? 1.55 : 1.45;
+      const width = obstacle.type === "log" || obstacle.type === "lights" ? 1.55 : 1.45;
       if (this.recovery > 0 || obstacle.at <= previous || obstacle.at > this.progress || gap > width) continue;
       const clearedByJump = obstacle.type !== "tree" && this.jumpHeight > 0.55;
       if (clearedByJump) {
@@ -112,7 +115,8 @@ export class RaceSimulation {
         continue;
       }
       if (gap < width * 0.72 && this.speed > MAX_SPEED * 0.7) {
-        this.reset();
+        this.crashTime = 0.95;
+        this.reset(obstacle.type === "log" ? "bonk" : "reset");
         return;
       }
       this.speed *= 0.52;
@@ -138,14 +142,14 @@ export class RaceSimulation {
     }
   }
 
-  private reset() {
+  private reset(feedback: Feedback = "reset") {
     this.progress = CHECKPOINTS[this.checkpoints.length - 1] ?? 0;
     this.lane = 0;
     this.speed = 0;
     this.offTrack = 0;
     this.recovery = 1.3;
     this.resets++;
-    this.feedback = "reset";
+    this.feedback = feedback;
   }
 
   position(): Position {

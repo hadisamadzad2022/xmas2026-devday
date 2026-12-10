@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buyItem, chooseSize, createSave, creditRace, makeResult, placeItem, removeItem } from "../lib/game";
-import { LENGTH, RaceSimulation } from "../lib/track";
+import { LENGTH, OBSTACLES, RaceSimulation } from "../lib/track";
 
 function runUntil(sim: RaceSimulation, done: () => boolean, steer = 0, max = 60) {
   let ticks = 0;
@@ -12,6 +12,10 @@ function runUntil(sim: RaceSimulation, done: () => boolean, steer = 0, max = 60)
 }
 
 describe("Frostpine Circuit", () => {
+  it("mixes surprising hazards into the regular obstacle course", () => {
+    expect(OBSTACLES.map(({ type }) => type)).toEqual(expect.arrayContaining(["log", "rock", "snowman", "lights", "elf"]));
+  });
+
   it("allows a clean run with the ordered checkpoints and a time reward", () => {
     const sim = new RaceSimulation();
     sim.lane = -5.15;
@@ -51,6 +55,24 @@ describe("Frostpine Circuit", () => {
     for (let i = 0; i < 7; i++) sim.step(1 / 60, 0);
     expect(sim.jumpHeight).toBeGreaterThan(0);
     expect(sim.resets).toBe(0);
+  });
+
+
+  it("starts a dramatic crash before popping the racer back onto the track", () => {
+    const sim = new RaceSimulation();
+    sim.lane = 6;
+    sim.progress = 46;
+    sim.speed = 18;
+    sim.crashTime = 0.95;
+
+    sim.step(1 / 60, 0);
+    expect(sim.crashTime).toBeGreaterThan(0);
+
+    for (let i = 0; i < 41; i++) sim.step(1 / 60, 0);
+    expect(sim.crashTime).toBeGreaterThan(0.24);
+
+    for (let i = 0; i < 30; i++) sim.step(1 / 60, 0);
+    expect(sim.crashTime).toBe(0);
   });
 
   it("resets a racer who stays off track instead of letting them advance", () => {

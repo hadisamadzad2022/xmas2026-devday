@@ -33,11 +33,62 @@ export class RaceSound {
     }
   }
 
+  crash() {
+    if (!this.context || !this.master) return;
+    [110, 82, 65].forEach((frequency, index) => {
+      window.setTimeout(() => this.tone(frequency, 0.008, 0.22, "sawtooth", 0.55 - index * 0.1), index * 35);
+    });
+    this.sparkleNoise();
+  }
+
   jump() {
     if (!this.context || !this.master) return;
-    [520, 660, 880].forEach((frequency, index) => {
-      window.setTimeout(() => this.tone(frequency, 0.008, 0.11, "triangle", 0.38), index * 38);
+    const start = this.context.currentTime;
+    const oscillator = this.context.createOscillator();
+    const gain = this.context.createGain();
+    oscillator.type = "sine";
+    oscillator.frequency.setValueAtTime(240, start);
+    oscillator.frequency.exponentialRampToValueAtTime(1160, start + 0.32);
+    gain.gain.setValueAtTime(0.001, start);
+    gain.gain.linearRampToValueAtTime(0.28, start + 0.018);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.38);
+    oscillator.connect(gain);
+    gain.connect(this.master);
+    oscillator.start(start);
+    oscillator.stop(start + 0.39);
+  }
+
+  bonk() {
+    if (!this.context || !this.master) return;
+    const start = this.context.currentTime;
+    [155, 118].forEach((frequency, index) => {
+      window.setTimeout(() => this.tone(frequency, 0.004, 0.13 - index * 0.025, "square", 0.42 - index * 0.12), index * 18);
     });
+  }
+
+  skid() {
+    if (!this.context || !this.master) return;
+    const start = this.context.currentTime;
+    const duration = 0.32;
+    const buffer = this.context.createBuffer(1, this.context.sampleRate * duration, this.context.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) {
+      const envelope = 1 - i / data.length;
+      data[i] = (Math.random() * 2 - 1) * envelope;
+    }
+    const source = this.context.createBufferSource();
+    const filter = this.context.createBiquadFilter();
+    const gain = this.context.createGain();
+    source.buffer = buffer;
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(2600, start);
+    filter.frequency.exponentialRampToValueAtTime(1500, start + duration);
+    filter.Q.value = 5;
+    gain.gain.value = 0.18;
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.master);
+    source.start(start);
   }
 
   countdown(value: number) {

@@ -126,6 +126,33 @@ export function createRaceWorld(canvas: HTMLCanvasElement, avatar: Avatar, oppon
       const rock = sphere(scene, null, stone, p.x, 0.43, p.z, 2.7, 1.5, 2.08);
       rock.rotation.y = p.rotation + 0.6;
       sphere(scene, null, edge, p.x + 0.25, 1.01, p.z, 1.45, 0.43, 1.37);
+    } else if (item.type === "snowman") {
+      const snowman = new TransformNode("rolling snowman", scene);
+      snowman.position.set(p.x, 0, p.z);
+      snowman.rotation.y = p.rotation;
+      sphere(scene, snowman, edge, 0, 0.75, 0, 1.7, 1.7, 1.7);
+      sphere(scene, snowman, edge, 0, 1.85, 0, 1.28, 1.28, 1.28);
+      sphere(scene, snowman, mint, 0, 1.95, 0.57, 0.14, 0.14, 0.14);
+      box(scene, snowman, stripe, 0, 1.95, 0.67, 0.22, 0.13, 0.18);
+      box(scene, snowman, bark, 0, 2.58, 0, 1.4, 0.18, 1.4);
+    } else if (item.type === "lights") {
+      const lights = new TransformNode("tangled christmas lights", scene);
+      lights.position.set(p.x, 0.15, p.z);
+      lights.rotation.y = p.rotation;
+      for (let i = 0; i < 8; i++) {
+        const bulb = i % 2 ? mint : stripe;
+        const angle = i * Math.PI * 0.42;
+        box(scene, lights, bark, Math.cos(angle) * 1.25, 0.12 + (i % 3) * 0.11, Math.sin(angle) * 0.55, 0.48, 0.09, 0.09).rotation.y = angle;
+        sphere(scene, lights, i % 3 ? gold : bulb, Math.cos(angle) * 1.25, 0.28 + (i % 3) * 0.11, Math.sin(angle) * 0.55, 0.22, 0.22, 0.22);
+      }
+    } else if (item.type === "elf") {
+      const elf = new TransformNode("angry broom elf", scene);
+      elf.position.set(p.x, 0, p.z);
+      elf.rotation.y = p.rotation;
+      sphere(scene, elf, edge, 0, 1.55, 0, 0.95, 1.05, 0.95);
+      box(scene, elf, stripe, 0, 2.65, 0, 1.35, 0.22, 1.35).rotation.z = 0.12;
+      box(scene, elf, mint, 0.72, 1.15, 0.1, 0.18, 2.2, 0.18).rotation.z = -0.42;
+      sphere(scene, elf, stripe, 0.82, 2.32, 0.12, 0.34, 0.34, 0.34);
     } else {
       const log = CreateCylinder("log", { height: 2.8, diameter: 0.84, tessellation: 9 }, scene);
       log.position.set(p.x, 0.37, p.z);
@@ -134,6 +161,7 @@ export function createRaceWorld(canvas: HTMLCanvasElement, avatar: Avatar, oppon
       log.isPickable = false;
     }
   });
+
   const prizes = PICKUPS.map((item) => {
     const at = pointAt(item.at, item.lane);
     const node = new TransformNode(item.type, scene);
@@ -160,6 +188,16 @@ export function createRaceWorld(canvas: HTMLCanvasElement, avatar: Avatar, oppon
   const palette = deerPalette(scene);
   const scarf = surface(scene, "your scarf", AVATARS.find(({ id }) => id === avatar)!.color);
   const player = makeDeer(scene, palette, scarf);
+  const snowball = CreateCylinder("crash snowball", { height: 2.2, diameter: 2.2, tessellation: 18 }, scene);
+  snowball.material = edge;
+  snowball.isPickable = false;
+  snowball.setEnabled(false);
+  const snowChunks = Array.from({ length: 12 }, (_, i) => {
+    const chunk = sphere(scene, null, edge, 0, 0, 0, 0.28, 0.28, 0.28);
+    chunk.setEnabled(false);
+    chunk.metadata = { angle: i * Math.PI * 2 / 12 };
+    return chunk;
+  });
   const guests = new Map(opponents.map((racer, i) => {
     const model = makeDeer(scene, palette, surface(scene, `opponent scarf ${i}`, labels[i % labels.length], 0.13, 0.12));
     model.root.setEnabled(false);
@@ -181,7 +219,41 @@ export function createRaceWorld(canvas: HTMLCanvasElement, avatar: Avatar, oppon
     camera.setTarget(target.set(ahead.x, 0.9, ahead.z));
     player.root.position.set(p.x, 0.05 + sim.jumpHeight, p.z);
     player.root.rotation.y = p.rotation;
-    player.run(seconds, sim.speed / MAX_SPEED);
+    player.root.rotation.z = 0;
+    if (sim.crashTime > 0) {
+      const phase = 1 - sim.crashTime / 0.95;
+      const grows = Math.min(1, phase / 0.68);
+      const burst = phase > 0.68 ? (phase - 0.68) / 0.32 : 0;
+      const ballSize = 1 + grows * 2.15 * (1 - burst * 0.35);
+      player.root.setEnabled(burst > 0.72);
+      snowball.setEnabled(burst <= 0.72);
+      snowball.position.set(p.x, 1.1 + Math.sin(phase * Math.PI) * 1.15, p.z);
+      snowball.rotation.z = phase * Math.PI * 5;
+      snowball.rotation.x = phase * Math.PI * 2.5;
+      snowball.scaling.setAll(ballSize);
+      snowChunks.forEach((chunk, i) => {
+        chunk.setEnabled(burst > 0.05);
+        const angle = chunk.metadata.angle as number;
+        const distance = burst * 4.2;
+        chunk.position.set(
+          p.x + Math.cos(angle) * distance,
+          1.15 + Math.sin(angle * 1.7) * distance * 0.7,
+          p.z + Math.sin(angle) * distance,
+        );
+        chunk.scaling.setAll(0.8 + burst * 1.1);
+      });
+      player.root.scaling.setAll(1);
+      player.root.rotation.z = 0;
+      player.root.rotation.x = 0;
+    } else {
+      player.root.setEnabled(true);
+      snowball.setEnabled(false);
+      snowChunks.forEach((chunk) => chunk.setEnabled(false));
+      player.root.rotation.z = 0;
+      player.root.rotation.x = 0;
+      player.root.scaling.setAll(1);
+    }
+    if (sim.crashTime === 0) player.run(seconds, sim.speed / MAX_SPEED);
     prizes.forEach((node, i) => {
       if (sim.collected.has(i)) { if (node.isEnabled()) node.setEnabled(false); return; }
       if (PICKUPS[i].at < sim.progress - 15 || PICKUPS[i].at > sim.progress + 105) { if (node.isEnabled()) node.setEnabled(false); return; }

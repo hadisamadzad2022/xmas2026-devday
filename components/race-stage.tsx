@@ -11,6 +11,7 @@ export type LiveHeat = { room: Room; self: string; offset: number };
 const SNAPSHOT_MS = 335;
 const feedback = {
   reset: "Checkpoint reset · +2 seconds",
+  bonk: "Bonk!",
   slow: "Glancing hit · speed down",
   checkpoint: "Checkpoint cleared",
   coin: "+1 Gingerbread Coin",
@@ -33,6 +34,15 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
   const jumpControl = useRef<(() => void) | null>(null);
   const [error, setError] = useState("");
   const [hud, setHud] = useState({ time: 0, progress: 0, coins: 0, stars: 0, count: 3, gates: 0, message: "" });
+  const santaCheer = hud.progress >= 540
+    ? "Santa: Finish strong!"
+    : hud.progress >= 420
+      ? "Santa: Amazing run!"
+      : hud.progress >= 230
+        ? "Santa: Keep going!"
+        : hud.progress >= 80
+          ? "Santa: Nice run!"
+          : "Ho ho, ho!";
 
   useEffect(() => { end.current = finish; }, [finish]);
   useEffect(() => { heading.current?.focus(); }, []);
@@ -81,6 +91,7 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
       observer = resize;
       resize.observe(node);
       let previous = performance.now(), drawTime = 0, lastHud = 0, accumulator = 0, flashUntil = 0;
+      let lastSteering = 0;
       let message = "";
       let lastCountdown = 0;
 
@@ -121,12 +132,20 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
           accumulator += Math.min(0.25, Math.max(0, now - Math.max(previous, start)) / 1000);
           const right = held.has("ArrowRight") || held.has("KeyD") || [...pointers.values()].includes(1);
           const left = held.has("ArrowLeft") || held.has("KeyA") || [...pointers.values()].includes(-1);
+          const steering = Number(right) - Number(left);
+          if (Math.abs(steering - lastSteering) === 2) sound.skid();
+          lastSteering = steering;
           while (accumulator >= 1 / 60 && !sim.finished) {
             sim.step(1 / 60, Number(right) - Number(left));
             if (sim.feedback) {
               message = feedback[sim.feedback];
               flashUntil = now + 1_400;
               if (sim.feedback === "coin" || sim.feedback === "star") sound.coin();
+              if (sim.feedback === "bonk") {
+                sound.bonk();
+                sound.crash();
+              }
+              if (sim.feedback === "reset") sound.crash();
             }
             accumulator -= 1 / 60;
           }
@@ -202,6 +221,10 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
             <span className="tag"><span aria-hidden="true">{"\u{2605}"}</span> {hud.stars}</span>
           </div>
           {hud.count > 0 ? <div className="countdown"><strong>{hud.count}</strong><span>Get ready</span></div> : null}
+          {hud.count === 0 && <div className="race-santa" aria-label={santaCheer}>
+            <span className="santa-speech">{santaCheer}</span>
+            <img src="/santa-cheer.svg" alt="Santa cheering" />
+          </div>}
           <div className="race-feedback" role="status">{hud.message}</div>
           <div className="race-progress">
             <progress max={LENGTH} value={hud.progress} aria-label="Lap progress" />
