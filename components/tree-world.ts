@@ -269,22 +269,25 @@ export function createTreeWorld(canvas: HTMLCanvasElement, onPick: (slot: string
       camera.beta = 1.34;
       camera.radius = Math.max(8.25, 8.3 * canvas.height / canvas.width);
     },
-    screenshot() {
+    screenshot(playerName: string) {
       scene.render();
       const postcard = document.createElement("canvas");
       postcard.width = canvas.width;
-      const caption = Math.max(48, Math.round(canvas.width * 0.092));
+      const caption = Math.max(72, Math.round(canvas.width * 0.138));
       postcard.height = canvas.height + caption;
       const ctx = postcard.getContext("2d");
       if (!ctx) return Promise.reject(new Error("Couldn't create a PNG."));
       ctx.drawImage(canvas, 0, 0);
       ctx.fillStyle = "#101a2d";
       ctx.fillRect(0, canvas.height, postcard.width, caption);
-      ctx.fillStyle = "#b2f2d5";
-      ctx.font = `700 ${Math.round(caption * 0.32)}px system-ui, sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("REINDEER RUSH  /  CHRISTMAS 2026", postcard.width / 2, canvas.height + caption / 2);
+      ctx.fillStyle = "#b2f2d5";
+      ctx.font = `700 ${Math.round(caption * 0.29)}px system-ui, sans-serif`;
+      ctx.fillText(playerName.trim() || "Snow Racer", postcard.width / 2, canvas.height + caption * 0.38);
+      ctx.fillStyle = "#e8eef7";
+      ctx.font = `700 ${Math.round(caption * 0.18)}px system-ui, sans-serif`;
+      ctx.fillText("REINDEER RUSH  /  CHRISTMAS 2026", postcard.width / 2, canvas.height + caption * 0.75);
       return new Promise<Blob>((resolve, reject) => {
         postcard.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Couldn't create a PNG.")), "image/png");
       });

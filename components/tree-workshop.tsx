@@ -74,8 +74,9 @@ export default function TreeWorkshop({ save, back }: { save: Save; back: () => v
     try {
       view.update(save, [], true);
       view.frame();
-      const image = await view.screenshot();
-      setPostcard({ file: new File([image], "reindeer-rush-tree.png", { type: "image/png" }), save });
+      const image = await view.screenshot(save.profile.name);
+      const playerName = (save.profile.name.trim() || "Snow Racer").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase();
+      setPostcard({ file: new File([image], `reindeer-rush-${playerName || "snow-racer"}-tree.png`, { type: "image/png" }), save });
       setNote("Your tree postcard is ready.");
     } catch {
       setNote("The postcard couldn't be created. Try again.");
