@@ -1,4 +1,4 @@
-import { createSave, type Save } from "./game";
+import { createSave, type Item, type Save } from "./game";
 
 const KEY = "reindeer-rush-v1";
 const listeners = new Set<() => void>();
@@ -32,6 +32,16 @@ export function initSave() {
   }
   if (!current?.profile.token) {
     current = createSave(newId());
+  }
+  if (!current.workshopVersion) {
+    const inventory = current.inventory as Save["inventory"] & { ice?: number };
+    const layout = current.layout as Record<string, Item | "ice">;
+    const starter = Object.keys(layout).length === 4 && layout.b0 === "ruby" && layout.b2 === "ice"
+      && layout.wrap === "lights" && layout.top === "star";
+    if (inventory.ice) inventory.silver = (inventory.silver ?? 0) + inventory.ice;
+    delete inventory.ice;
+    current.layout = starter ? {} : Object.fromEntries(Object.entries(layout).map(([id, item]) => [id, item === "ice" ? "silver" : item]));
+    current.workshopVersion = 2;
   }
   writeSave((save) => save);
 }

@@ -11,7 +11,7 @@ export type Avatar = (typeof AVATARS)[number]["id"];
 export type Profile = { token: string; name: string; avatar: Avatar };
 export type Racer = { id: string; name: string; avatar: Avatar };
 export type RaceMode = "solo" | "cup" | "final";
-export const COURSE_ID = "mountain-sleigh-runner";
+export const COURSE_ID = "mountain-sleigh-runner-10";
 export const COURSE_NAME = "Frostpine Descent";
 export const PORTRAIT_COINS = 20;
 export type RaceReport = {
@@ -54,7 +54,7 @@ export type CupEntry = {
 export type Boards = { solo: SoloEntry[]; cup: CupEntry[]; phase: "qualifying" | "final-lobby" | "final" | "closed"; champion: Racer | null };
 export type Position = { progress: number; lane: number; jumpHeight?: number };
 
-export const CHECKPOINTS = [92, 181, 282, 379, 476, 565];
+export const CHECKPOINTS = [61, 115, 172, 226, 282, 344, 402, 463, 526, 587];
 export const RACE_LIMIT_MS = 65_000;
 export const PENALTY_MS = 2_000;
 export const MIN_RACE_MS = 33_000;
@@ -78,24 +78,32 @@ export function makeResult(raceId: string, mode: RaceMode, report: RaceReport, p
 }
 
 export const SHOP = {
-  ruby: { name: "Ruby bauble", price: 2, color: "#ce2846", type: "bauble" },
-  ice: { name: "Ice bauble", price: 3, color: "#59b9de", type: "bauble" },
-  mint: { name: "Mint bauble", price: 3, color: "#51caa1", type: "bauble" },
-  gingerbread: { name: "Gingerbread ornament", price: 4, color: "#d28d50", type: "bauble" },
-  lights: { name: "Fairy lights", price: 4, color: "#ffd480", type: "wrap" },
-  tinsel: { name: "Gold tinsel", price: 5, color: "#f5bb56", type: "wrap" },
-  star: { name: "Classic star", price: 6, color: "#ffd377", type: "top" },
-  gold: { name: "Clean-run gold bauble", price: null, color: "#f7c854", type: "bauble" },
+  ruby: { name: "Ruby bauble", price: 3, color: "#ce2846", type: "bauble" },
+  silver: { name: "Silver bauble", price: 4, color: "#cbd7e2", type: "bauble" },
+  mint: { name: "Mint bauble", price: 2, color: "#51caa1", type: "bauble" },
+  gingerbread: { name: "Gingerbread ornament", price: 15, color: "#d28d50", type: "bauble" },
+  lights: { name: "Fairy lights", price: 20, color: "#ffd480", type: "wrap" },
+  tinsel: { name: "Gold tinsel", price: 30, color: "#f5bb56", type: "wrap" },
+  star: { name: "Classic star", price: 30, color: "#ffd377", type: "top" },
+  gold: { name: "Gold bauble", price: 5, color: "#f7c854", type: "bauble" },
   crown: { name: "Grand Final crown", price: null, color: "#ffd45e", type: "top" },
 } as const;
 export type Item = keyof typeof SHOP;
 export const ITEMS = Object.keys(SHOP) as Item[];
+export const SHOP_GROUPS = [
+  { name: "Baubles & hanging ornaments", hint: "Choose a branch for each ornament.", items: ["ruby", "mint", "silver", "gold", "gingerbread"] },
+  { name: "Garlands", hint: "One wrap per tree.", items: ["lights", "tinsel"] },
+  { name: "Tree toppers", hint: "One topper per tree.", items: ["star", "crown"] },
+] as const satisfies readonly { name: string; hint: string; items: readonly Item[] }[];
 export const TREES = {
   small: { name: "Cosy", price: 0, slots: 6, height: 0.72 },
-  medium: { name: "Festive", price: 12, slots: 10, height: 1 },
-  large: { name: "Grand", price: 24, slots: 14, height: 1.29 },
+  medium: { name: "Festive", price: 15, slots: 10, height: 1 },
+  large: { name: "Grand", price: 30, slots: 14, height: 1.29 },
 } as const;
 export type TreeSize = keyof typeof TREES;
+export function prizeTree(result: Result): TreeSize {
+  return result.champion || result.coins >= 55 ? "large" : result.coins >= 25 ? "medium" : "small";
+}
 export type Slot = { id: string; label: string; type: (typeof SHOP)[Item]["type"]; x: number; y: number; z: number; angle: number };
 
 export function slotsFor(size: TreeSize): Slot[] {
@@ -119,6 +127,7 @@ export type Save = {
   avatarUnlocked: boolean;
   credited: string[];
   history: Result[];
+  workshopVersion?: 2;
 };
 
 export function createSave(token: string): Save {
@@ -127,39 +136,53 @@ export function createSave(token: string): Save {
     coins: 0,
     size: "small",
     ownedSizes: ["small"],
-    inventory: { ruby: 2, ice: 1, lights: 1, star: 1 },
-    layout: { b0: "ruby", b2: "ice", wrap: "lights", top: "star" },
+    inventory: { ruby: 1 },
+    layout: {},
     avatarUnlocked: false,
     credited: [],
     history: [],
+    workshopVersion: 2,
   };
 }
 
 export function creditRace(save: Save, result: Result): Save {
   if (save.credited.includes(result.raceId)) return save;
+  const solo = result.mode === "solo";
+  const best = bestSoloRun(save.history);
+  const record = !solo || result.coins > (best?.coins ?? -1);
+  const size = prizeTree(result);
+  const history = record ? [result, ...save.history.filter((entry) => !solo || entry.mode !== "solo" || entry.course !== COURSE_ID)].slice(0, 60) : save.history;
+  if (!solo && best && !history.includes(best)) history[history.length - 1] = best;
   return {
     ...save,
-    coins: save.coins + result.reward,
+    size,
+    ownedSizes: save.ownedSizes.includes(size) ? save.ownedSizes : [...save.ownedSizes, size],
+    coins: record ? solo ? result.coins : result.reward : save.coins,
     inventory: {
       ...save.inventory,
-      ...(result.resets === 0 ? { gold: 1 } : {}),
+      ...(result.resets === 0 ? { gold: Math.max(1, save.inventory.gold ?? 0) } : {}),
       ...(result.champion ? { crown: 1 } : {}),
     },
     avatarUnlocked: save.avatarUnlocked || result.coins >= PORTRAIT_COINS,
     credited: [...save.credited, result.raceId],
-    history: [result, ...save.history].slice(0, 60),
+    history,
   };
 }
 
 export function bestSoloRun(history: Result[]) {
   return history.filter(({ mode, course }) => mode === "solo" && course === COURSE_ID)
-    .sort((a, b) => a.timeMs - b.timeMs || b.coins - a.coins)[0];
+    .sort((a, b) => b.coins - a.coins)[0];
 }
 
 export function buyItem(save: Save, item: Item) {
   const price = SHOP[item].price;
-  if (price === null || save.coins < price) return save;
+  if (!canBuyItem(save, item) || price === null) return save;
   return { ...save, coins: save.coins - price, inventory: { ...save.inventory, [item]: (save.inventory[item] ?? 0) + 1 } };
+}
+
+export function canBuyItem(save: Save, item: Item) {
+  const { price, type } = SHOP[item];
+  return price !== null && save.coins >= price && (type === "bauble" || !save.inventory[item]);
 }
 
 export function chooseSize(save: Save, size: TreeSize): Save {
@@ -189,4 +212,8 @@ export function removeItem(save: Save, slot: string): Save {
   const layout = { ...save.layout };
   delete layout[slot];
   return { ...save, layout };
+}
+
+export function looseDecorations(save: Save, item: Item) {
+  return Math.max(0, (save.inventory[item] ?? 0) - Object.values(save.layout).filter((value) => value === item).length);
 }

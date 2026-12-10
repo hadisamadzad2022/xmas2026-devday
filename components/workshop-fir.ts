@@ -86,11 +86,12 @@ export function addWorkshopFir(scene: Scene, parent: TransformNode) {
     const direction = end.subtract(start).normalize();
     const cross = Vector3.Cross(direction, Vector3.Up()).normalize();
     const upright = Vector3.Cross(cross, direction);
+    count = Math.ceil(count * 1.32);
     for (let n = 0; n < count; n++) {
       const t = (n + 0.22) / count;
       const at = Vector3.Lerp(start, end, t);
       const angle = n * 2.39996 + seed;
-      const length = needleSize * (0.59 + 0.46 * noise(seed + n * 0.76)) * (1 - t * 0.47);
+      const length = needleSize * (0.69 + 0.48 * noise(seed + n * 0.76)) * (1 - t * 0.44);
       const tip = at.add(direction.scale(length * (0.48 + t * 0.43)))
         .addInPlace(cross.scale(Math.cos(angle) * length))
         .addInPlace(upright.scale(Math.sin(angle) * length * 0.71));

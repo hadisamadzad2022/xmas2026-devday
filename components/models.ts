@@ -30,6 +30,27 @@ export function box(scene: Scene, parent: TransformNode | null, material: Materi
   return mesh;
 }
 
+export function batchParts(parent: TransformNode) {
+  const inverse = parent.computeWorldMatrix(true).clone().invert();
+  const parts = new Map<Material, Mesh[]>();
+  for (const child of parent.getChildMeshes(true)) {
+    if (!(child instanceof Mesh) || !child.material) continue;
+    const group = parts.get(child.material) ?? [];
+    group.push(child);
+    parts.set(child.material, group);
+  }
+  for (const [material, meshes] of parts) {
+    if (meshes.length < 2) continue;
+    const data = meshes.map((mesh) => VertexData.ExtractFromMesh(mesh, true, true).transform(mesh.computeWorldMatrix(true).multiply(inverse)));
+    const merged = new Mesh(material.name, parent.getScene());
+    data[0].merge(data.slice(1)).applyToMesh(merged);
+    merged.parent = parent;
+    merged.material = material;
+    merged.isPickable = false;
+    meshes.forEach((mesh) => mesh.dispose());
+  }
+}
+
 export function sphere(scene: Scene, parent: TransformNode | null, material: Material,
   x: number, y: number, z: number, width: number, height: number, depth: number) {
   const mesh = CreateSphere(material.name, { diameterX: width, diameterY: height, diameterZ: depth, segments: 8 }, scene);

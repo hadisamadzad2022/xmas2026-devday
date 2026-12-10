@@ -2,12 +2,12 @@ import { Vector3, Quaternion } from "@babylonjs/core/Maths/math.vector";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
 import { CreateTube } from "@babylonjs/core/Meshes/Builders/tubeBuilder";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Scene } from "@babylonjs/core/scene";
 import type { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { REINDEER, pointAt, reindeerAt } from "@/lib/track";
-import { box, gift, sphere, surface } from "./models";
+import { batchParts, box, gift, sphere, surface } from "./models";
+import { makeReinGrip } from "./santa-glove";
 
 type Frame = { progress: number; lane: number; jumpHeight?: number };
 export const DRIVER_HEIGHT = 2.82;
@@ -47,28 +47,6 @@ function tube(scene: Scene, parent: TransformNode, material: StandardMaterial, p
   mesh.isPickable = false;
 }
 
-function batchParts(parent: TransformNode) {
-  const inverse = parent.computeWorldMatrix(true).clone().invert();
-  const parts = new Map<StandardMaterial, Mesh[]>();
-  for (const child of parent.getChildMeshes(true)) {
-    if (!(child instanceof Mesh) || !child.material) continue;
-    const material = child.material as StandardMaterial;
-    const group = parts.get(material) ?? [];
-    group.push(child);
-    parts.set(material, group);
-  }
-  for (const [material, meshes] of parts) {
-    if (meshes.length < 2) continue;
-    const data = meshes.map((mesh) => VertexData.ExtractFromMesh(mesh, true, true).transform(mesh.computeWorldMatrix(true).multiply(inverse)));
-    const merged = new Mesh(material.name, parent.getScene());
-    data[0].merge(data.slice(1)).applyToMesh(merged);
-    merged.parent = parent;
-    merged.material = material;
-    merged.isPickable = false;
-    meshes.forEach((mesh) => mesh.dispose());
-  }
-}
-
 export function teamMaterials(scene: Scene) {
   return {
     fur: ["#765043", "#a06947", "#593a33"].map((color, i) => surface(scene, `winter coat ${i}`, color, 0.1)),
@@ -80,9 +58,6 @@ export function teamMaterials(scene: Scene) {
     rein: surface(scene, "saddle reins", "#673225", 0.16),
     brass: surface(scene, "polished brass", "#e6ad57", 0.79, 0.1),
     red: surface(scene, "sleigh paint", "#962439", 0.54),
-    sleeve: surface(scene, "Santa's wool sleeve", "#b32137", 0.18),
-    cuff: surface(scene, "Santa's wool cuff", "#fbf1de", 0.15),
-    glove: surface(scene, "Santa's leather glove", "#472d30", 0.17),
   };
 }
 
@@ -154,7 +129,7 @@ function runningDeer(scene: Scene, materials: Palette, scarf: StandardMaterial, 
 
 function makeSleigh(scene: Scene, palette: Palette, paint: StandardMaterial, driver: boolean) {
   const root = new TransformNode("sleigh", scene);
-  const { brass, leather, sleeve, glove, cuff } = palette;
+  const { brass, leather } = palette;
   box(scene, root, paint, 0, 0.52, -0.17, 1.72, 0.24, 2.6);
   box(scene, root, leather, 0, 0.8, -0.77, 1.6, 0.22, 0.84);
   box(scene, root, paint, 0, 0.98, -1.46, 1.8, 1.02, 0.16);
@@ -175,19 +150,16 @@ function makeSleigh(scene: Scene, palette: Palette, paint: StandardMaterial, dri
   const hand = new TransformNode(driver ? "Santa's glove holding the reins" : "drawbar", scene);
   hand.parent = root;
   const handRest = new Vector3(0.46, 1.88, 1.79);
+  let grip = hand;
   if (driver) {
     hand.position.copyFrom(handRest);
-    bone(scene, hand, sleeve, [0.51, -0.39, -0.22], [0.086, -0.064, -0.025], 0.4, 0.295);
-    sphere(scene, hand, cuff, 0.119, -0.099, -0.035, 0.31, 0.24, 0.29).rotation.z = -0.66;
-    sphere(scene, hand, glove, 0, 0.014, 0, 0.267, 0.199, 0.26).rotation.z = -0.38;
-    sphere(scene, hand, glove, -0.102, 0.04, 0.071, 0.119, 0.111, 0.145).rotation.z = 0.46;
-    sphere(scene, hand, leather, 0.006, -0.03, 0.107, 0.209, 0.088, 0.107);
+    grip = makeReinGrip(scene, hand);
   } else {
     hand.position.set(0, 1.08, 1.09);
   }
   batchParts(root);
   batchParts(hand);
-  return { root, hand, handRest };
+  return { root, hand, handRest, grip };
 }
 
 export function makeTeam(scene: Scene, palette: Palette, accent: StandardMaterial, driver: boolean) {
@@ -223,7 +195,8 @@ export function makeTeam(scene: Scene, palette: Palette, accent: StandardMateria
         sleigh.hand.rotation.z = -steer * 0.29;
       }
       sleigh.hand.computeWorldMatrix(true);
-      const grip = sleigh.hand.getAbsolutePosition();
+      sleigh.grip.computeWorldMatrix(true);
+      const grip = sleigh.grip.getAbsolutePosition();
       for (const { slot, model, reins } of team) {
         move(model.root, frame.progress + slot.lead, frame.lane + slot.offset, lift, reindeerAt(frame.progress, frame.lane, slot));
         model.run(t, lift > 0 ? pace * 0.18 : pace);
@@ -231,7 +204,7 @@ export function makeTeam(scene: Scene, palette: Palette, accent: StandardMateria
         const bridle = model.hitch.getAbsolutePosition();
         reins.forEach(([first, second], i) => {
           const side = i ? 1 : -1;
-          const start = grip.add(new Vector3(at.tz * side * 0.044, 0.023, -at.tx * side * 0.044));
+          const start = grip.add(new Vector3(at.tz * side * 0.021, 0.004, -at.tx * side * 0.021));
           const end = bridle.add(new Vector3(at.tz * side * 0.17, 0, -at.tx * side * 0.17));
           const bend = Vector3.Lerp(start, end, 0.55);
           bend.y -= 0.13 + Math.sin(t * 9 + slot.lead) * 0.046 * pace;

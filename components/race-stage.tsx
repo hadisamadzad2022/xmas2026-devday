@@ -22,23 +22,25 @@ const feedback = {
 type Props = {
   profile: Profile;
   live?: LiveHeat;
+  sound: RaceSound;
   finish: (report: RaceReport | null) => void;
   leave: () => void;
 };
 
-export default function RaceStage({ profile, live, finish, leave }: Props) {
+type Gesture = { id: number; x: number; y: number; handled: boolean };
+
+export default function RaceStage({ profile, live, sound, finish, leave }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const keys = useRef(new Set<string>());
   const touch = useRef(new Map<number, number>());
+  const gesture = useRef<Gesture | null>(null);
   const end = useRef(finish);
   const requestJump = useRef<() => void>(null);
-  const soundToggle = useRef<() => void>(null);
-  const unlockSound = useRef<() => void>(null);
-  const soundPreference = useRef<"idle" | "on" | "off">("idle");
-  const [soundOn, setSoundOn] = useState(false);
+  const requestSteer = useRef<(direction: -1 | 1) => void>(null);
+  const [soundOn, setSoundOn] = useState(() => !sound.isMuted);
   const [error, setError] = useState("");
-  const [hud, setHud] = useState({ time: 0, progress: 0, coins: 0, count: 3, gates: 0, message: "" });
+  const [hud, setHud] = useState({ time: 0, progress: 0, coins: 0, count: 3, gates: 0, message: "", gold: false });
 
   useEffect(() => { end.current = finish; }, [finish]);
   useEffect(() => { heading.current?.focus(); }, []);
@@ -53,28 +55,16 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
     let ended = false, displayedCoins = 0;
     let startAt: number | undefined;
     const held = keys.current, pointers = touch.current;
-    const sound = new RaceSound();
-    if (soundPreference.current === "off") sound.setMuted(true);
-    const enableSound = () => {
-      if (soundPreference.current === "off") return;
-      if (soundPreference.current === "idle") {
-        soundPreference.current = "on";
-        setSoundOn(true);
-      }
-      sound.unlock();
-    };
-    unlockSound.current = enableSound;
-    soundToggle.current = () => {
-      const muted = soundPreference.current === "on";
-      soundPreference.current = muted ? "off" : "on";
-      setSoundOn(!muted);
-      sound.setMuted(muted);
-    };
+    let doubleJumpHint = 0;
+    const active = () => !ended && startAt !== undefined && performance.now() >= startAt;
     requestJump.current = () => {
-      enableSound();
-      if (!ended && startAt !== undefined && performance.now() >= startAt && sim.jump()) sound.jump();
+      if (!active()) return;
+      const jump = sim.jump();
+      if (jump) sound.jump(jump === "double");
+      if (jump === "double") doubleJumpHint = performance.now() + 720;
     };
-    const clear = () => { held.clear(); pointers.clear(); };
+    requestSteer.current = (direction) => { if (active()) sim.swipe(direction); };
+    const clear = () => { held.clear(); pointers.clear(); gesture.current = null; };
     const visibility = () => {
       clear();
       if (document.hidden) sound.stopMusic();
@@ -83,12 +73,15 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
       if (event.code === "ArrowUp" || event.code === "KeyW" || event.code === "Space") {
         if (event.code === "Space" && event.target instanceof HTMLElement && event.target.closest("button")) return;
         event.preventDefault();
-        if (!event.repeat) requestJump.current?.();
+        if (!event.repeat) {
+          sound.unlock();
+          requestJump.current?.();
+        }
         return;
       }
       if (event.code !== "ArrowLeft" && event.code !== "ArrowRight" && event.code !== "KeyA" && event.code !== "KeyD") return;
       event.preventDefault();
-      if (!event.repeat) enableSound();
+      if (!event.repeat) sound.unlock();
       held.add(event.code);
     };
     const onUp = (event: KeyboardEvent) => { held.delete(event.code); };
@@ -104,14 +97,16 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
         return;
       }
       const engine = world.engine;
-      const resize = new ResizeObserver(() => engine.resize());
+      const resize = new ResizeObserver(world.resize);
       observer = resize;
       resize.observe(node);
       const start = live ? performance.now() + live.room.startAt - live.offset - Date.now() : performance.now() + 3_000;
       startAt = start;
       let previous = performance.now(), drawTime = 0, lastHud = 0, accumulator = 0, flashUntil = 0;
       let message = "";
+      let combo = 0, comboUntil = 0;
       let lastCountdown = -1, lastSteering = 0, wasScraping = false;
+      let previousLane = sim.lane, visualSteering = 0;
 
       const publish = async () => {
         if (!live || ended) return;
@@ -164,13 +159,16 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
             accumulator -= 1 / 60;
           }
           const pickedUp = sim.coins - beforeCoins;
-          if (pickedUp) sound.coin();
-          if (latestFeedback || pickedUp) {
-            message = pickedUp && latestFeedback !== "reset" && latestFeedback !== "rail"
-              ? pickedUp === 1 ? feedback.coin : `+${pickedUp} Gingerbread Coins`
-              : feedback[latestFeedback!];
+          if (pickedUp) {
+            sound.coin(pickedUp);
+            combo = (now < comboUntil ? combo : 0) + pickedUp;
+            comboUntil = now + 700;
+          }
+          if (latestFeedback && latestFeedback !== "coin") {
+            message = feedback[latestFeedback];
             flashUntil = now + 1_400;
           }
+          if (latestFeedback === "reset") comboUntil = 0;
         }
         previous = now;
         if (sim.finished || elapsed > RACE_LIMIT_MS) {
@@ -182,14 +180,28 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
           return;
         }
         if (now - lastHud >= 65 || displayedCoins !== sim.coins) {
+          const isReset = now < flashUntil && message === feedback.reset;
+          const gold = now < comboUntil && !isReset && now >= doubleJumpHint;
           setHud({
             time: elapsed + sim.resets * PENALTY_MS, progress: sim.progress, coins: sim.coins,
-            count, gates: sim.checkpoints.length, message: now < flashUntil ? message : "",
+            count, gates: sim.checkpoints.length,
+            gold,
+            message: gold ? combo === 1 ? feedback.coin : `+${combo} Gingerbread Coins`
+              : now < doubleJumpHint && !isReset ? "Double jump!" : now < flashUntil ? message : "",
           });
           lastHud = now;
           displayedCoins = sim.coins;
         }
-        world.draw(sim, drawTime, delta, steering);
+        const laneSpeed = delta > 0 ? (sim.lane - previousLane) / (delta * 19) : 0;
+        const turn = steering || Math.max(-1, Math.min(1, laneSpeed));
+        visualSteering += (turn - visualSteering) * Math.min(1, 14 * delta);
+        previousLane = sim.lane;
+        const snowballHits = world.draw(sim, drawTime, delta, visualSteering);
+        if (snowballHits && now >= start) {
+          sim.hitBySnowballs(snowballHits);
+          message = "Snowball hit! −5% speed";
+          flashUntil = now + 1_400;
+        }
       });
     });
     let observer: ResizeObserver | undefined;
@@ -203,30 +215,69 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
       clearTimeout(poll);
       observer?.disconnect();
       world?.dispose();
-      sound.dispose();
-      requestJump.current = soundToggle.current = unlockSound.current = null;
+      sound.stopMusic();
+      requestJump.current = requestSteer.current = null;
       clear();
       window.removeEventListener("keydown", onDown);
       window.removeEventListener("keyup", onUp);
       window.removeEventListener("blur", clear);
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, [profile, live]);
+  }, [profile, live, sound]);
 
   function hold(event: PointerEvent<HTMLButtonElement>, direction: number) {
-    unlockSound.current?.();
+    sound.unlock();
     event.currentTarget.setPointerCapture(event.pointerId);
     touch.current.set(event.pointerId, direction);
   }
   function release(event: PointerEvent<HTMLButtonElement>) {
     touch.current.delete(event.pointerId);
   }
+  function tapJump(event: PointerEvent<HTMLButtonElement>) {
+    if (event.button === 0) {
+      sound.unlock();
+      requestJump.current?.();
+    }
+  }
+
+  function beginSwipe(event: PointerEvent<HTMLCanvasElement>) {
+    if (event.pointerType === "mouse" || !event.isPrimary) return;
+    gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, handled: false };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function handleSwipe(event: PointerEvent<HTMLCanvasElement>) {
+    const current = gesture.current;
+    if (!current || current.handled || current.id !== event.pointerId) return;
+    const x = event.clientX - current.x, y = event.clientY - current.y;
+    if (Math.max(Math.abs(x), Math.abs(y)) < 29) return;
+    current.handled = true;
+    if (Math.abs(x) >= Math.abs(y)) requestSteer.current?.(x < 0 ? -1 : 1);
+    else if (y < 0) requestJump.current?.();
+  }
+
+  function endSwipe(event: PointerEvent<HTMLCanvasElement>) {
+    if (gesture.current?.id !== event.pointerId) return;
+    sound.unlock();
+    handleSwipe(event);
+    gesture.current = null;
+  }
+
+  function cancelSwipe(event: PointerEvent<HTMLCanvasElement>) {
+    if (gesture.current?.id === event.pointerId) gesture.current = null;
+  }
 
   return (
     <main className="race-page">
-      <div className="mode-header">
+      <div className="mode-header race-chrome">
         <div><p className="kicker">{COURSE_NAME} · Santa&apos;s view</p><h1 tabIndex={-1} ref={heading}>{live?.room.mode === "final" ? "Grand Final" : live ? "Reindeer Cup" : "Solo Time Trial"}</h1></div>
-        <button className="button quiet" onClick={leave}>Leave race</button>
+        <div className="race-actions">
+          {!error && <button type="button" className="button quiet compact" aria-pressed={soundOn} onClick={() => {
+            sound.setMuted(soundOn);
+            setSoundOn(!soundOn);
+          }}>Sound: {soundOn ? "on" : "off"}</button>}
+          <button className="button quiet" onClick={leave}>Leave race</button>
+        </div>
       </div>
       {live && <ul className="roster" aria-label="Racers">
         {live.room.racers.map((racer) => <li key={racer.id}>
@@ -234,14 +285,18 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
         </li>)}
       </ul>}
       <div className="race-frame">
-        <canvas ref={canvas} className="race-canvas" aria-label="First-person view of Santa's sleigh on a snowy mountain trail" />
+        <canvas ref={canvas} className="race-canvas" aria-label="First-person view of Santa's sleigh on a snowy mountain trail"
+          onPointerDown={beginSwipe} onPointerMove={handleSwipe} onPointerUp={endSwipe}
+          onPointerCancel={cancelSwipe} onLostPointerCapture={cancelSwipe} />
         {!error && <>
           <div className="race-hud">
             <span aria-label="Race time" className="time">{formatTime(hud.time)}</span>
             <span className="tag"><FestiveIcon glyph="coin" /><span className="sr-only">Gingerbread Coins: </span>{hud.coins}</span>
           </div>
-          {hud.count > 0 ? <div className="countdown"><strong>{hud.count}</strong><span>Get ready</span></div> : null}
-          <div className="race-feedback" role="status">{hud.message}</div>
+          {hud.count > 0 ? <div className="countdown"><strong>{hud.count}</strong><span>{live ? "Get ready" : "Say HO HO HO to start your engines!"}</span>
+            <span className="swipe-guide">Swipe left/right to steer. Swipe up twice to double jump.</span>
+          </div> : null}
+          <div className={`race-feedback${hud.gold ? " race-feedback-coins" : ""}`} role="status">{hud.message}</div>
           <div className="race-progress">
             <progress max={LENGTH} value={hud.progress} aria-label="Descent progress" />
             <span>{hud.gates}/{CHECKPOINTS.length} checkpoints</span>
@@ -253,16 +308,16 @@ export default function RaceStage({ profile, live, finish, leave }: Props) {
         <div className="steering">
           <button aria-label="Steer left" onPointerDown={(event) => hold(event, -1)} onPointerUp={release}
             onPointerCancel={release} onLostPointerCapture={release}>&larr; <span>Left</span></button>
-          <button type="button" onClick={() => requestJump.current?.()} disabled={hud.count > 0}>Jump &uarr;</button>
+          <button type="button" onPointerDown={tapJump} onClick={(event) => {
+            if (event.detail === 0) {
+              sound.unlock();
+              requestJump.current?.();
+            }
+          }} disabled={hud.count > 0}>Jump &uarr;</button>
           <button aria-label="Steer right" onPointerDown={(event) => hold(event, 1)} onPointerUp={release}
             onPointerCancel={release} onLostPointerCapture={release}><span>Right</span> &rarr;</button>
         </div>
-        <div className="split">
-          <p className="game-note">Hold to steer. Jump over logs and rocks with the Jump button, Up, W, or Space.</p>
-          <button type="button" className="button quiet compact" aria-pressed={soundOn} onClick={() => soundToggle.current?.()}>
-            Sound: {soundOn ? "on" : "off"}
-          </button>
-        </div>
+        <p className="game-note race-help">Hold to steer. Press Up, W, or Space to jump; press again in the air to double jump.</p>
       </>}
     </main>
   );

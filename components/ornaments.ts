@@ -76,8 +76,8 @@ export function ornamentPalette(scene: Scene) {
   scene.environmentIntensity = 1.13;
   return {
     gold: finish(scene, "polished spun brass", "#eaba6c", 0.91, 0.19),
-    glass: (["ruby", "ice", "mint", "gold"] as const).map((item) =>
-      finish(scene, SHOP[item].name, SHOP[item].color, item === "gold" ? 0.87 : 0.51, 0.14, 0.84)),
+    glass: (["ruby", "silver", "mint", "gold"] as const).map((item) =>
+      finish(scene, SHOP[item].name, SHOP[item].color, item === "gold" || item === "silver" ? 0.92 : 0.51, 0.12, 0.90)),
     star: finish(scene, "polished gilded star", "#ffd17a", 0.72, 0.16, 0.45),
     ribbon: finish(scene, "twisted foil ribbon", "#dca33f", 0.83, 0.22),
     wire: finish(scene, "lacquered green cord", "#36533e", 0.12, 0.27, 0.36),
@@ -148,12 +148,16 @@ export function createOrnament(scene: Scene, item: Exclude<Item, "lights" | "tin
       sphere(scene, root, palette.gems, Math.sin(a) * 0.273, 0.336, Math.cos(a) * 0.273, 0.095, 0.103, 0.095);
     }
   } else {
-    const paint = palette.glass[(["ruby", "ice", "mint", "gold"] as const).indexOf(item)];
-    const glass = CreateSphere("rounded glossy bauble", { diameter: 0.383, segments: 22 }, scene);
+    const paint = palette.glass[(["ruby", "silver", "mint", "gold"] as const).indexOf(item)];
+    const glass = CreateSphere("rounded glossy bauble", { diameter: 0.25, segments: 22 }, scene);
     glass.parent = root;
     glass.material = paint;
     glass.isPickable = false;
-    cap(scene, root, 0.210, palette);
+    const hardware = new TransformNode("small brass bauble hanger", scene);
+    hardware.parent = root;
+    hardware.scaling.setAll(0.71);
+    hardware.position.y = -0.01;
+    cap(scene, hardware, 0.210, palette);
   }
   return root;
 }

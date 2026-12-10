@@ -47,14 +47,14 @@ export function recordSolo(state: EventState, racer: Racer, raceId: string, repo
   state.soloReceipts[receiptId] = racer.id;
   const result = makeResult(raceId, "solo", report);
   const best = state.solo[racer.id];
-  if (!best || result.timeMs < best.timeMs || (result.timeMs === best.timeMs && result.coins > best.coins)) {
+  if (!best || result.coins > best.coins) {
     state.solo[racer.id] = { racer, timeMs: result.timeMs, coins: result.coins };
   }
   return true;
 }
 
 export function boardsFor(state: EventState): Boards {
-  const sorted = Object.values(state.solo).sort((a, b) => a.timeMs - b.timeMs || b.coins - a.coins || a.racer.id.localeCompare(b.racer.id));
+  const sorted = Object.values(state.solo).sort((a, b) => b.coins - a.coins || a.timeMs - b.timeMs || a.racer.id.localeCompare(b.racer.id));
   let rank = 0;
   const solo = sorted.map((entry, i) => {
     if (i === 0 || entry.timeMs !== sorted[i - 1].timeMs || entry.coins !== sorted[i - 1].coins) rank = i + 1;

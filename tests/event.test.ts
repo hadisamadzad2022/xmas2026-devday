@@ -1,11 +1,11 @@
 import { expect, it } from "vitest";
 import { activeHeat, announceFinal, boardsFor, joinQueue, newEvent, recordSolo, startFinal, submitHeat, tick } from "../lib/event";
 import { changeEvent, MemoryEventStore } from "../lib/event-store";
-import type { RaceReport, Racer } from "../lib/game";
+import { CHECKPOINTS, type RaceReport, type Racer } from "../lib/game";
 
 const racers = ["Fig", "Ivy", "Berry", "Holly", "Merry"].map((name, index): Racer => ({ id: String(index), name, avatar: "rudolph" }));
 const report = (elapsedMs: number, extras: Partial<RaceReport> = {}): RaceReport => ({
-  elapsedMs, coins: 4, resets: 0, checkpoints: [0, 1, 2, 3, 4, 5], ...extras,
+  elapsedMs, coins: 4, resets: 0, checkpoints: CHECKPOINTS.map((_, i) => i), ...extras,
 });
 
 it("starts four racers together and makes a short queue wait until two are still present", () => {
@@ -33,21 +33,22 @@ it("ranks penalty-adjusted finishes and caps qualifying influence at three heats
     expect(submitHeat(heat, players[0].id, report(34_000, { resets: 2 }), now + 41_000)).toBe(true);
     expect(submitHeat(heat, players[0].id, report(33_000), now + 41_000)).toBe(true);
     expect(submitHeat(heat, players[1].id, report(35_000), now + 41_000)).toBe(true);
-    expect(submitHeat(heat, players[2].id, report(36_000, { checkpoints: [1, 0, 2, 3, 4, 5] }), now + 42_000)).toBe(false);
+    expect(submitHeat(heat, players[2].id, report(36_000, { checkpoints: CHECKPOINTS.map((_, i) => i < 2 ? 1 - i : i) }), now + 42_000)).toBe(false);
     tick(state, heat.deadline, `other-${i}`);
     expect(heat.finishes.map(({ racer }) => racer.name)).toEqual(["Ivy", "Fig"]);
   }
   expect(boardsFor(state).cup[0]).toMatchObject({ racer: racers[1], points: 6, qualifyingWins: 3, wins: 4, heats: 3 });
 });
 
-it("keeps tied solo bests, disallows altered duplicate submissions, and orders faster results first", () => {
+it("keeps one Solo coin record per racer and does not replace it on a tie or retry", () => {
   const state = newEvent();
   expect(recordSolo(state, racers[0], "first", report(39_000))).toBe(true);
-  expect(recordSolo(state, racers[0], "first", report(34_000))).toBe(true);
+  expect(recordSolo(state, racers[0], "first", report(34_000, { coins: 10 }))).toBe(true);
+  recordSolo(state, racers[0], "faster", report(34_000));
   recordSolo(state, racers[1], "first", report(39_000));
-  recordSolo(state, racers[2], "third", report(36_000));
-  expect(boardsFor(state).solo.map(({ racer, rank, timeMs }) => [racer.name, rank, timeMs]))
-    .toEqual([["Berry", 1, 36_000], ["Fig", 2, 39_000], ["Ivy", 2, 39_000]]);
+  recordSolo(state, racers[2], "third", report(43_000, { coins: 7 }));
+  expect(boardsFor(state).solo.map(({ racer, rank, timeMs, coins }) => [racer.name, rank, timeMs, coins]))
+    .toEqual([["Berry", 1, 43_000, 7], ["Fig", 2, 39_000, 4], ["Ivy", 2, 39_000, 4]]);
 });
 
 it("holds the final until qualifying heats are done and awards only its winner a crown", () => {

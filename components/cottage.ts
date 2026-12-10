@@ -165,10 +165,11 @@ function hearthFire(scene: Scene, x: number, z: number) {
       }
       void main() {
         vec2 uv=fireUv;
-        float lift=time*1.58+phase*4.0;
+        float lift=time*1.19+phase*4.0;
         float wave=noise(vec2(uv.y*6.0+phase, lift))-.5;
         float x=uv.x-.5-wave*uv.y*.30;
-        float tongues=(sin(uv.x*30.0+wave*4.5+phase)*.12 + noise(vec2(uv.x*9.0,uv.y*5.0-lift))*.56);
+        float tongues=(sin(uv.x*30.0+wave*4.5+phase)*.12 + noise(vec2(uv.x*9.0,uv.y*5.0-lift))*.45
+          + noise(vec2(uv.x*23.0, uv.y*12.0-lift*1.4))*.11);
         float shape=1.04-uv.y-abs(x)*(1.50+uv.y*.90)+tongues*.98-.29;
         float alpha=smoothstep(-.095,.11,shape)*smoothstep(0.0,.10,uv.y)*(1.0-smoothstep(.82,1.0,uv.y));
         float hot=clamp((shape+.15)*1.65 + (1.0-uv.y)*.20,0.0,1.0);
@@ -366,6 +367,9 @@ export function addCottage(scene: Scene, hearth: PointLight) {
     log.rotation.z = (i - 1) * 0.20;
   }
   const animateFire = hearthFire(scene, chimneyX, chimneyZ + 0.49);
+  const iron = surface(scene, "sooty cast iron grate", "#2c2020", 0.26);
+  for (let i = -3; i <= 3; i++) box(scene, null, iron, chimneyX + i * 0.126, 0.26, chimneyZ + 0.81, 0.035, 0.29, 0.044);
+  box(scene, null, iron, chimneyX, 0.39, chimneyZ + 0.815, 0.88, 0.041, 0.047);
 
   for (let i = 0; i <= 14; i++) {
     const u = i / 14, x = chimneyX + (u - 0.5) * 2.97;
@@ -433,6 +437,11 @@ export function addCottage(scene: Scene, hearth: PointLight) {
   shade.position.set(tableX, 3.24, tableZ);
   shade.material = glow;
   shade.isPickable = false;
+  const ceramic = surface(scene, "cream cottage pottery", "#d4baa2", 0.49);
+  const burgundy = surface(scene, "burgundy family photo frame", "#6e3c32", 0.32);
+  box(scene, null, burgundy, tableX - 0.43, 2.88, tableZ + 0.14, 0.24, 0.30, 0.055).rotation.y = 0.14;
+  box(scene, null, ceramic, tableX - 0.43, 2.88, tableZ + 0.173, 0.17, 0.223, 0.015).rotation.y = 0.14;
+  sphere(scene, null, ceramic, tableX + 0.23, 2.76, tableZ + 0.16, 0.18, 0.11, 0.15);
 
   for (const mesh of [floor, runner, wainscot]) mesh.receiveShadows = true;
   return (seconds: number) => {
@@ -444,6 +453,6 @@ export function addCottage(scene: Scene, hearth: PointLight) {
       flake.position.y = top - 0.044 - phase * (top - bottom - 0.088);
       flake.scaling.setAll(Math.min(1, phase * 14, (1 - phase) * 14));
     });
-    hearth.intensity = 0.68 + Math.sin(seconds * 5.3) * 0.10 + Math.sin(seconds * 8.8) * 0.052;
+    hearth.intensity = 0.73 + Math.sin(seconds * 3.1) * 0.067 + Math.sin(seconds * 5.4) * 0.031;
   };
 }

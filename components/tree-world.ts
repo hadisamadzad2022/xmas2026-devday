@@ -16,16 +16,20 @@ import { CreateTube } from "@babylonjs/core/Meshes/Builders/tubeBuilder";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
-import { AVATARS, TREES, slotsFor, type Item, type Save } from "@/lib/game";
-import { deerPalette, makeDeer, sphere, surface } from "./models";
+import { AVATARS, ITEMS, SHOP, TREES, looseDecorations, slotsFor, type Item, type Save } from "@/lib/game";
+import { box, deerPalette, makeDeer, sphere, surface } from "./models";
 import { addCottage } from "./cottage";
 import { createGarland, createOrnament, ornamentPalette, renderOrnamentPreviews } from "./ornaments";
 import { addWorkshopFir } from "./workshop-fir";
 import { cottagePresents } from "./workshop-presents";
+import { workshopTrain } from "./workshop-train";
+import { postcardGif } from "@/lib/postcard-gif";
 
 const FOCUS_Y = 2.19;
 
-export function createTreeWorld(canvas: HTMLCanvasElement, onPick: (slot: string) => void) {
+type WorkshopPick = { item: Item } | { slot: string };
+
+export function createTreeWorld(canvas: HTMLCanvasElement, onPick: (target: WorkshopPick) => void) {
   const engine = new Engine(canvas, true, { preserveDrawingBuffer: true, stencil: false, powerPreference: "low-power" });
   engine.setHardwareScalingLevel(1 / Math.min(1.6, window.devicePixelRatio));
   const scene = new Scene(engine);
@@ -69,6 +73,7 @@ export function createTreeWorld(canvas: HTMLCanvasElement, onPick: (slot: string
   const cream = surface(scene, "cream icing", "#fff0cf", 0.04, 0.23);
   const guide = surface(scene, "empty hanging point", "#a9d7ba", 0.22, 0.16);
   const occupied = surface(scene, "occupied snap point", "#ffd387", 0.1, 0.4);
+  const trayWood = surface(scene, "low oak ornament tray", "#74503a", 0.22);
   const colours = Object.fromEntries(AVATARS.map(({ id, color }) => [id, surface(scene, `avatar ${id}`, color)]));
   const deer = deerPalette(scene);
 
@@ -86,10 +91,19 @@ export function createTreeWorld(canvas: HTMLCanvasElement, onPick: (slot: string
     weave.receiveShadows = true;
   }
   cottagePresents(scene).forEach((parcel) => {
+    parcel.position.x *= 0.72;
+    parcel.position.z *= 0.72;
     parcel.getChildMeshes().forEach((mesh) => { shadows.addShadowCaster(mesh); mesh.receiveShadows = true; });
   });
 
   const root = new TransformNode("tree", scene);
+  const train = workshopTrain(scene);
+  const spark = surface(scene, "warm topper sparkles", "#ffe79c", 0.45, 1);
+  const sparkles = Array.from({ length: 9 }, () => sphere(scene, null, spark, 0, 0, 0, 0.036, 0.036, 0.036));
+  sparkles.forEach((mesh) => mesh.setEnabled(false));
+  let topper: TransformNode | undefined;
+  let animated = false;
+  const baubles = new Map<string, { pivot: TransformNode; angle: number; velocity: number }>();
   addWorkshopFir(scene, root);
   root.getChildMeshes().forEach((mesh) => shadows.addShadowCaster(mesh));
   shadows.addShadowCaster(basket);
@@ -135,8 +149,13 @@ export function createTreeWorld(canvas: HTMLCanvasElement, onPick: (slot: string
   }
 
   const picked = scene.onPointerObservable.add((event) => {
-    const slot = event.pickInfo?.pickedMesh?.metadata?.slot as string | undefined;
-    if (slot) onPick(slot);
+    const target = event.pickInfo?.pickedMesh?.metadata as WorkshopPick | undefined;
+    if (!target || !("slot" in target || "item" in target)) return;
+    if ("slot" in target) {
+      const bauble = baubles.get(target.slot);
+      if (bauble && !reduceMotion.matches) bauble.velocity += 2.4;
+    }
+    onPick(target);
   }, PointerEventTypes.POINTERTAP);
   const start = performance.now();
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -146,11 +165,107 @@ export function createTreeWorld(canvas: HTMLCanvasElement, onPick: (slot: string
   let stageVisible = true;
   visibility.observe(canvas);
   animateCottage(0);
+  let lastAlpha = camera.alpha;
+  function animate(seconds: number, phase = seconds / 3.6) {
+    animateCottage(seconds);
+    if (!animated) return;
+    const a = phase * Math.PI * 2;
+    train.animate(a);
+    if (topper) {
+      topper.rotation.y = 0.18 + a;
+      topper.scaling.setAll(1 + Math.sin(a * 2) * 0.045);
+      sparkles.forEach((mesh, i) => {
+        const t = (phase * 2 + i / sparkles.length) % 1;
+        const angle = i * 2.4 + a;
+        mesh.position.set(Math.sin(angle) * (0.23 + t * 0.31), topper!.position.y + 0.12 + t * 0.40, Math.cos(angle) * (0.23 + t * 0.31));
+        mesh.scaling.setAll(Math.sin(Math.PI * t));
+      });
+    }
+  }
   engine.runRenderLoop(() => {
     if (!stageVisible) return;
-    if (!reduceMotion.matches) animateCottage((performance.now() - start) / 1000);
+    if (!reduceMotion.matches) {
+      animate((performance.now() - start) / 1000);
+      const dt = Math.min(0.035, engine.getDeltaTime() / 1000);
+      const change = Math.max(-0.18, Math.min(0.18, camera.alpha - lastAlpha));
+      baubles.forEach((bauble) => {
+        bauble.velocity += change * 12 - (34 * bauble.angle + 5 * bauble.velocity) * dt;
+        bauble.angle = Math.max(-0.42, Math.min(0.42, bauble.angle + bauble.velocity * dt));
+        bauble.pivot.rotation.z = bauble.angle;
+        bauble.pivot.rotation.x = bauble.angle * 0.4;
+      });
+    }
+    lastAlpha = camera.alpha;
     scene.render();
   });
+
+  function postcard(name: string, maxWidth: number) {
+    const image = document.createElement("canvas");
+    image.width = Math.max(1, Math.floor(Math.min(canvas.width, maxWidth)));
+    const height = Math.round(canvas.height * image.width / canvas.width);
+    const caption = Math.max(40, Math.round(image.width * 0.1));
+    image.height = height + caption;
+    const ctx = image.getContext("2d", { willReadFrequently: maxWidth < Infinity });
+    if (!ctx) throw new Error("Couldn't create a postcard.");
+    return {
+      image,
+      draw() {
+        ctx.drawImage(canvas, 0, 0, image.width, height);
+        ctx.fillStyle = "#482f29";
+        ctx.fillRect(0, height, image.width, caption);
+        ctx.fillStyle = "#fff0cc";
+        ctx.font = `700 ${Math.round(caption * 0.42)}px system-ui, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(name, image.width / 2, height + caption / 2, image.width * 0.92);
+      },
+      pixels: () => ctx.getImageData(0, 0, image.width, image.height),
+    };
+  }
+
+  function layOutFloorDecorations(save: Save) {
+    const items = ITEMS.filter((item) => looseDecorations(save, item) > 0);
+    if (items.length === 0) return;
+    const tray = new TransformNode("ornaments waiting on the floor", scene);
+    tray.parent = decor;
+    tray.position.set(0, 0.03, 1.59);
+    const columns = Math.min(5, items.length);
+    const width = columns * 0.37 + 0.13, depth = items.length > columns ? 0.69 : 0.39;
+    box(scene, tray, trayWood, 0, 0.018, 0.11, width, 0.054, depth);
+    for (const x of [-width / 2, width / 2]) {
+      box(scene, tray, trayWood, x, 0.05, 0.11, 0.045, 0.09, depth);
+    }
+    for (const z of [0.11 - depth / 2, 0.11 + depth / 2]) {
+      box(scene, tray, trayWood, 0, 0.05, z, width, 0.09, 0.045);
+    }
+    items.forEach((item, i) => {
+      const { type } = SHOP[item];
+      const row = Math.floor(i / columns);
+      const x = (i % columns - (Math.min(columns, items.length - row * columns) - 1) / 2) * 0.37;
+      const z = depth > 0.4 ? row * 0.32 - 0.04 : 0.11;
+      let model: TransformNode;
+      if (item === "lights" || item === "tinsel") {
+        const path = Array.from({ length: 25 }, (_, step) => {
+          const a = step / 24 * Math.PI * 2;
+          return new Vector3(Math.cos(a) * 0.15, Math.sin(a * 2) * 0.013, Math.sin(a) * 0.10);
+        });
+        model = createGarland(scene, item, finishes, path, 6);
+        model.position.set(x, 0.108, z);
+      } else {
+        model = createOrnament(scene, item, finishes);
+        model.scaling.setAll(type === "top" ? 0.38 : 0.66);
+        model.position.set(x, type === "bauble" ? 0.144 : 0.1, z);
+        if (item === "star" || item === "gingerbread") model.rotation.x = Math.PI / 2;
+        if (item === "star") model.position.y = 0.106;
+      }
+      model.parent = tray;
+      model.getChildMeshes().forEach((mesh) => { mesh.isPickable = true; mesh.metadata = { item }; });
+      const target = box(scene, tray, trayWood, x, 0.11, z, 0.34, 0.18, 0.29);
+      target.visibility = 0;
+      target.isPickable = true;
+      target.metadata = { item };
+    });
+  }
 
   return {
     resize() { engine.resize(); fit(); },
@@ -159,14 +274,20 @@ export function createTreeWorld(canvas: HTMLCanvasElement, onPick: (slot: string
       decor.dispose();
       actor.dispose();
       decor = new TransformNode("decorations", scene);
+      topper = undefined;
+      baubles.clear();
+      animated = lit;
+      train.show(lit);
+      if (lit) train.animate(0);
+      sparkles.forEach((mesh) => mesh.setEnabled(false));
       actor = new TransformNode("portrait avatar", scene);
       const { height } = TREES[save.size];
       root.scaling.y = height;
       finishes.bulbs.forEach((light) => { light.emissiveIntensity = lit ? 1.35 : 0.13; });
       for (const slot of slotsFor(save.size)) {
         const item = save.layout[slot.id];
-        const mark = (mesh: Mesh) => {
-          if (!lit && markerIds.includes(slot.id)) {
+        const mark = (mesh: Mesh, hanging = false) => {
+          if (!lit && (hanging || markerIds.includes(slot.id))) {
             mesh.isPickable = true;
             mesh.metadata = { slot: slot.id };
           }
@@ -182,12 +303,22 @@ export function createTreeWorld(canvas: HTMLCanvasElement, onPick: (slot: string
           createGarland(scene, item, finishes, path, 42).parent = decor;
         } else if (item) {
           const ornament = createOrnament(scene, item, finishes);
-          ornament.parent = decor;
           const hangs = slot.type === "bauble";
-          const drop = item === "gingerbread" ? 0.386 : 0.366;
+          if (!hangs && slot.type === "top") {
+            topper = ornament;
+            sparkles.forEach((mesh) => mesh.setEnabled(lit && !reduceMotion.matches));
+          }
+          ornament.parent = decor;
+          const drop = item === "gingerbread" ? 0.386 : 0.282;
           ornament.position.set(slot.x, slot.y - (hangs ? drop : 0.14), slot.z);
           ornament.rotation.y = slot.angle;
           if (hangs) {
+            const pivot = new TransformNode("bauble spring at branch", scene);
+            pivot.parent = decor;
+            pivot.position.set(slot.x, slot.y - 0.089, slot.z);
+            ornament.parent = pivot;
+            ornament.position.set(0, 0.089 - drop, 0);
+            baubles.set(slot.id, { pivot, angle: 0, velocity: 0 });
             const path = [
               new Vector3(slot.x * 0.988, slot.y + 0.011, slot.z * 0.988),
               new Vector3(slot.x, slot.y - 0.023, slot.z),
@@ -200,17 +331,18 @@ export function createTreeWorld(canvas: HTMLCanvasElement, onPick: (slot: string
             hook.isPickable = false;
             mark(hook);
           }
-          ornament.getChildMeshes().forEach((mesh) => { if (mesh instanceof Mesh) mark(mesh); });
+          ornament.getChildMeshes().forEach((mesh) => { if (mesh instanceof Mesh) mark(mesh, hangs); });
         }
         if (!lit && markerIds.includes(slot.id) && (!item || slot.type === "wrap")) {
           const marker = CreateTorus("decoration snap point", { diameter: 0.178, thickness: 0.021, tessellation: 19 }, scene);
           marker.parent = decor;
-          marker.position.set(slot.x, slot.y - (slot.type === "bauble" ? 0.14 : 0), slot.z);
+          marker.position.set(slot.x, slot.type === "wrap" ? 1.32 * height : slot.y - (slot.type === "bauble" ? 0.14 : 0), slot.type === "wrap" ? 1.24 : slot.z);
           marker.rotation.set(Math.PI / 2, slot.angle, 0);
           marker.material = item ? occupied : guide;
           mark(marker);
         }
       }
+      if (!lit) layOutFloorDecorations(save);
       portrait(save);
     },
     frame() {
@@ -220,27 +352,39 @@ export function createTreeWorld(canvas: HTMLCanvasElement, onPick: (slot: string
       camera.beta = 1.43;
       camera.radius = idealRadius;
     },
-    async screenshot() {
+    async screenshot(name: string) {
       await scene.whenReadyAsync();
       if (disposed) throw new Error("The workshop closed.");
       scene.render();
-      const postcard = document.createElement("canvas");
-      postcard.width = canvas.width;
-      const caption = Math.max(48, Math.round(canvas.width * 0.092));
-      postcard.height = canvas.height + caption;
-      const ctx = postcard.getContext("2d");
-      if (!ctx) return Promise.reject(new Error("Couldn't create a PNG."));
-      ctx.drawImage(canvas, 0, 0);
-      ctx.fillStyle = "#482f29";
-      ctx.fillRect(0, canvas.height, postcard.width, caption);
-      ctx.fillStyle = "#fff0cc";
-      ctx.font = `700 ${Math.round(caption * 0.32)}px system-ui, sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("REINDEER RUSH  /  CHRISTMAS 2026", postcard.width / 2, canvas.height + caption / 2);
+      const card = postcard(name, Infinity);
+      card.draw();
       return new Promise<Blob>((resolve, reject) => {
-        postcard.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Couldn't create a PNG.")), "image/png");
+        card.image.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Couldn't create a PNG.")), "image/png");
       });
+    },
+    async gif(name: string) {
+      await scene.whenReadyAsync();
+      if (disposed) throw new Error("The workshop closed.");
+      const aspect = canvas.width / canvas.height;
+      const width = Math.floor(Math.min(640, aspect * 840));
+      engine.setSize(width, Math.round(width / aspect));
+      sparkles.forEach((mesh) => mesh.setEnabled(Boolean(topper)));
+      try {
+        const card = postcard(name, width);
+        return await postcardGif((phase) => {
+          if (disposed) throw new Error("The workshop closed.");
+          animate(phase * 3.6, phase);
+          scene.render();
+          card.draw();
+          return card.pixels();
+        });
+      } finally {
+        if (!disposed) {
+          engine.resize();
+          fit();
+          sparkles.forEach((mesh) => mesh.setEnabled(Boolean(topper) && animated && !reduceMotion.matches));
+        }
+      }
     },
     dispose() {
       disposed = true;

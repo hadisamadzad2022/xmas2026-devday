@@ -1,6 +1,9 @@
-import { Redis } from "@upstash/redis";
-import { newEvent, type EventState } from "./event";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { boardsFor, newEvent, type EventState } from "./event";
 import { COURSE_ID, type Position } from "./game";
+import { encodeLeaderboard, leaderboardSnapshot, restoreLeaderboard } from "./leaderboard-snapshot";
 
 type Version = { revision: number; data: EventState };
 type Snapshot = Position & { id: string };
@@ -10,54 +13,48 @@ export interface EventStore {
   positions(roomId: string, id: string, position: Position, expiresAt: number): Promise<Snapshot[]>;
 }
 
-const CAS = `
-local old = redis.call("GET", KEYS[1])
-local revision = old and cjson.decode(old).revision or 0
-if revision ~= tonumber(ARGV[1]) then return 0 end
-redis.call("SET", KEYS[1], ARGV[2], "EX", ARGV[3])
-return 1
-`;
-
-const POSITIONS = `
-if redis.call("HSET", KEYS[1], ARGV[1], ARGV[2]) == 1 then
-  redis.call("EXPIREAT", KEYS[1], ARGV[3])
-end
-return redis.call("HVALS", KEYS[1])
-`;
-
-export class RedisEventStore implements EventStore {
-  constructor(private redis: Redis, private prefix: string) {}
-
-  async load() {
-    const stored = await this.redis.get<string>(`${this.prefix}:state`);
-    return stored ? JSON.parse(stored) as Version : { revision: 0, data: newEvent() };
-  }
-
-  async write(revision: number, data: EventState) {
-    return await this.redis.eval<[number, string, number], number>(CAS, [`${this.prefix}:state`], [
-      revision, JSON.stringify({ revision: revision + 1, data }), 7 * 24 * 60 * 60,
-    ]) === 1;
-  }
-
-  async positions(roomId: string, id: string, position: Position, expiresAt: number) {
-    const values = await this.redis.eval<[string, string, number], string[]>(POSITIONS, [`${this.prefix}:track:${roomId}`], [
-      id, JSON.stringify({ id, ...position }), Math.ceil(expiresAt / 1000),
-    ]);
-    return values.map((value) => JSON.parse(value) as Snapshot);
-  }
-}
-
 export class MemoryEventStore implements EventStore {
   private state: Version = { revision: 0, data: newEvent() };
   private track = new Map<string, { deadline: number; players: Map<string, Snapshot> }>();
+  private opening?: Promise<void>;
+  private saving = Promise.resolve();
+
+  constructor(private file?: string) {}
 
   async load() {
+    if (this.file) await (this.opening ??= this.readSnapshot(this.file));
     return structuredClone(this.state);
+  }
+
+  private async readSnapshot(path: string) {
+    try {
+      const saved = leaderboardSnapshot.parse(JSON.parse(await readFile(path, "utf8")));
+      restoreLeaderboard(this.state.data, saved.boards);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.warn("Could not read leaderboard snapshot", error);
+    }
   }
 
   async write(revision: number, data: EventState) {
     if (this.state.revision !== revision) return false;
+    const previous = this.state.data;
     this.state = { revision: revision + 1, data: structuredClone(data) };
+    const file = this.file;
+    if (file && (JSON.stringify(previous.solo) !== JSON.stringify(data.solo)
+      || JSON.stringify(previous.cup) !== JSON.stringify(data.cup)
+      || previous.phase !== data.phase || previous.champion?.id !== data.champion?.id
+      || Object.keys(previous.soloReceipts).length !== Object.keys(data.soloReceipts).length
+      || Object.entries(data.rooms).some(([id, room]) =>
+        Object.keys(room.reports).length !== Object.keys(previous.rooms[id]?.reports ?? {}).length))) {
+      const text = encodeLeaderboard(boardsFor(data));
+      this.saving = this.saving.then(async () => {
+        await mkdir(dirname(file), { recursive: true });
+        const temporary = `${file}.${process.pid}.tmp`;
+        await writeFile(temporary, text, "utf8");
+        await rename(temporary, file);
+      }).catch((error: unknown) => { console.warn("Could not save leaderboard snapshot", error); });
+      await this.saving;
+    }
     return true;
   }
 
@@ -73,16 +70,10 @@ export class MemoryEventStore implements EventStore {
 }
 
 const local = globalThis as typeof globalThis & { reindeerStore?: MemoryEventStore };
-let remote: RedisEventStore | undefined;
-
-export function getEventStore(): EventStore | undefined {
-  if (!process.env.VERCEL && process.env.GAME_STORE === "memory") return local.reindeerStore ??= new MemoryEventStore();
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (url && token) {
-    return remote ??= new RedisEventStore(new Redis({ url, token, automaticDeserialization: false }),
-      `reindeer-rush:${process.env.GAME_EVENT_ID || "dev"}:${COURSE_ID}`);
-  }
+export function getEventStore(): EventStore {
+  const event = (process.env.GAME_EVENT_ID || "dev").replace(/[^a-zA-Z0-9_-]/g, "_");
+  const file = process.env.LEADERBOARD_FILE ?? join(tmpdir(), `reindeer-rush-${event}-${COURSE_ID}.txt`);
+  return local.reindeerStore ??= new MemoryEventStore(file || undefined);
 }
 
 export async function changeEvent<T>(store: EventStore, run: (state: EventState) => T): Promise<T> {

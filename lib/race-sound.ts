@@ -12,7 +12,8 @@ export class RaceSound {
   private step = 0;
   private muted = false;
   private disposed = false;
-  private finishUntil = 0;
+
+  get isMuted() { return this.muted; }
 
   unlock() {
     if (this.muted || this.disposed || !window.AudioContext) return;
@@ -63,8 +64,18 @@ export class RaceSound {
   }
 
   go() { this.chime([659, 784, 1047], 0.07, 0.18, 0.59); }
-  coin() { this.chime([1760, 2200, 2637], 0.027, 0.12, 0.48); }
-  jump() { this.tone(245, 0, 0.27, 0.42, "sine", 1050); }
+  coin(count: number) {
+    for (let i = 0; i < count; i++) {
+      this.tone(1760, i * 0.085, 0.17, 0.66);
+      this.tone(3520, i * 0.085, 0.078, 0.19);
+    }
+  }
+  jump(double = false) {
+    const start = double ? 420 : 245;
+    const end = double ? 1480 : 1050;
+    this.tone(start, 0, 0.28, double ? 0.9 : 0.8, "triangle", end);
+    this.tone(start * 2, 0.025, 0.22, 0.16, "sine", end * 2);
+  }
   skid() { this.tone(492, 0, 0.16, 0.22, "triangle", 172); }
 
   crash() {
@@ -73,21 +84,14 @@ export class RaceSound {
 
   finish() {
     this.stopMusic();
-    const audio = this.audio;
-    if (!audio || !this.playing) return;
     this.chime([523, 659, 784, 1047], 0.115, 0.28, 0.58);
-    this.finishUntil = audio.currentTime + 0.66;
   }
 
   dispose() {
     this.disposed = true;
     this.stopMusic();
     const audio = this.audio;
-    if (!audio) return;
-    const close = () => { if (audio.state !== "closed") void audio.close().catch(() => {}); };
-    const remaining = this.finishUntil - audio.currentTime;
-    if (remaining > 0) setTimeout(close, remaining * 1000);
-    else close();
+    if (audio && audio.state !== "closed") void audio.close().catch(() => {});
   }
 
   private get playing() {

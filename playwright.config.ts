@@ -19,11 +19,8 @@ export default defineConfig({
     command: "npm run start -- --hostname 127.0.0.1 --port 3217",
     url: "http://127.0.0.1:3217",
     env: {
-      GAME_STORE: "memory",
-      VERCEL: "",
+      LEADERBOARD_FILE: "",
       RACE_HOST_KEY: "local-playwright-fixture",
-      UPSTASH_REDIS_REST_URL: "",
-      UPSTASH_REDIS_REST_TOKEN: "",
       NEXT_TELEMETRY_DISABLED: "1",
     },
   },

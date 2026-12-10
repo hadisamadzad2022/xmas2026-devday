@@ -4,6 +4,7 @@ import { activeHeat, announceFinal, boardsFor, joinQueue, recordSolo, roomFor, s
 import { changeEvent, getEventStore } from "@/lib/event-store";
 import { CHECKPOINTS, COURSE_ID, RACE_LIMIT_MS, type Racer } from "@/lib/game";
 import { COINS, LENGTH, MAX_JUMP_HEIGHT, MAX_LANE } from "@/lib/track";
+import { encodeLeaderboard, leaderboardSnapshot, restoreLeaderboard } from "@/lib/leaderboard-snapshot";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,6 +35,7 @@ const actions = z.discriminatedUnion("action", [
     }),
   }),
   z.object({ action: z.enum(["cutoff", "start-final"]) }),
+  z.object({ action: z.literal("restore"), snapshot: leaderboardSnapshot }),
 ]);
 
 function json(body: object, status = 200) {
@@ -52,15 +54,22 @@ function hostAllowed(request: Request) {
   return timingSafeEqual(signature(secret), signature(supplied));
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const store = getEventStore();
-  if (!store) return unavailable();
+  const download = new URL(request.url).searchParams.get("download") === "1";
+  if (download && !hostAllowed(request)) return json({ error: "Host key not accepted." }, 403);
   try {
     const boards = await changeEvent(store, (state) => {
       tick(state, Date.now(), randomUUID());
       return boardsFor(state);
     });
-    return json({ boards });
+    return download ? new Response(encodeLeaderboard(boards), {
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Content-Disposition": "attachment; filename=\"reindeer-rush-leaderboard.txt\"",
+        "Cache-Control": "no-store",
+      },
+    }) : json({ boards });
   } catch {
     return unavailable();
   }
@@ -68,10 +77,9 @@ export async function GET() {
 
 export async function POST(request: Request) {
   const store = getEventStore();
-  if (!store) return unavailable();
   const raw = await request.text().catch(() => "");
   let input: unknown;
-  if (raw.length > 2_048) return json({ error: "Request is too large." }, 413);
+  if (raw.length > (hostAllowed(request) ? 2_000_000 : 2_048)) return json({ error: "Request is too large." }, 413);
   try {
     input = JSON.parse(raw);
   } catch {
@@ -89,6 +97,13 @@ export async function POST(request: Request) {
       if (!hostAllowed(request)) return json({ error: "Host key not accepted." }, 403);
       return await changeEvent(store, (state) => {
         const now = Date.now();
+        if (data.action === "restore") {
+          if (Object.values(state.rooms).some(({ settled, deadline }) => !settled && deadline > now)) {
+            return json({ error: "Wait for active races to finish before restoring a leaderboard." }, 409);
+          }
+          restoreLeaderboard(state, data.snapshot.boards);
+          return json({ boards: boardsFor(state), ready: 0 });
+        }
         if (data.action === "cutoff") announceFinal(state);
         tick(state, now, randomUUID());
         if (data.action === "start-final") {

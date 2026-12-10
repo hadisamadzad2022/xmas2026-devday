@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   description: "Steer Santa's reindeer down a snowy mountain, earn Gingerbread Coins, and decorate a Christmas tree of your own.",
 };
 
-export const viewport: Viewport = { themeColor: "#edf6fb" };
+export const viewport: Viewport = { themeColor: "#edf6fb", viewportFit: "cover" };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return <html lang="en"><body>{children}</body></html>;
