@@ -5,6 +5,9 @@ export const ROAD_EDGE = 9;
 export const RAIL_LANE = ROAD_EDGE + 0.85;
 export const MAX_LANE = ROAD_EDGE - 0.95;
 export const MAX_SPEED = 18.4;
+export const MAX_JUMP_HEIGHT = 1.75;
+const JUMP_SECONDS = 0.82;
+const JUMP_CLEARANCE = { log: 0.84, rock: 1.25, tree: Infinity };
 export const REINDEER = [{ offset: 0, lead: 9.4 }, { offset: -1.38, lead: 6.9 }, { offset: 1.38, lead: 6.9 }] as const;
 
 export function startLane(index: number, racers: number) {
@@ -140,17 +143,23 @@ export const COINS = [
 })));
 
 const coinPoints = COINS.map(({ at, lane }) => pointAt(at, lane));
-type Feedback = "reset" | "slow" | "rail" | "checkpoint" | "coin";
+type Feedback = "reset" | "slow" | "rail" | "checkpoint" | "cleared" | "coin";
 
-function sweptDeerHit(s: number, lane: number, next: number, nextLane: number, coin: (typeof coinPoints)[number]) {
+function sweptDeerHit(s: number, lane: number, next: number, nextLane: number, lift: number, nextLift: number, coin: (typeof coinPoints)[number]) {
   return REINDEER.some((deer) => {
     const a = reindeerAt(s, lane, deer), b = reindeerAt(next, nextLane, deer);
     const fromX = a.x + a.tx * 0.62, fromZ = a.z + a.tz * 0.62;
     const dx = b.x + b.tx * 0.62 - fromX, dz = b.z + b.tz * 0.62 - fromZ;
     const cx = coin.x - fromX, cz = coin.z - fromZ;
     const t = Math.max(0, Math.min(1, (cx * dx + cz * dz) / (dx * dx + dz * dz || 1)));
-    return (cx - t * dx) ** 2 + (cz - t * dz) ** 2 < 1.25 ** 2;
+    const deerY = a.y + lift + (b.y + nextLift - a.y - lift) * t;
+    return (cx - t * dx) ** 2 + (cz - t * dz) ** 2 + (coin.y - deerY + 0.18) ** 2 < 1.25 ** 2;
   });
+}
+
+function arcHeight(remaining: number) {
+  const t = remaining / JUMP_SECONDS;
+  return MAX_JUMP_HEIGHT * 4 * t * (1 - t);
 }
 
 export class RaceSimulation {
@@ -163,13 +172,24 @@ export class RaceSimulation {
   collected = new Set<number>();
   feedback: Feedback | null = null;
   finished = false;
+  private jumpTime = 0;
   private railTime = 0;
   private recovery = 0;
+
+  get jumpHeight() { return arcHeight(this.jumpTime); }
+
+  jump() {
+    if (this.finished || this.jumpTime > 0) return false;
+    this.jumpTime = JUMP_SECONDS;
+    return true;
+  }
 
   step(seconds: number, steering: number) {
     if (this.finished) return;
     this.feedback = null;
     this.recovery = Math.max(0, this.recovery - seconds);
+    const previousJump = this.jumpTime;
+    this.jumpTime = Math.max(0, this.jumpTime - seconds);
     const previousLane = this.lane;
     const desiredLane = this.lane + steering * 9.8 * seconds;
     this.lane = Math.max(-MAX_LANE, Math.min(MAX_LANE, desiredLane));
@@ -188,6 +208,11 @@ export class RaceSimulation {
       const gap = Math.abs(this.lane - obstacle.lane);
       const width = obstacle.type === "log" ? 1.55 : 1.45;
       if (this.recovery > 0 || obstacle.at <= previous || obstacle.at > this.progress || gap > width) continue;
+      const crossing = (obstacle.at - previous) / (this.progress - previous);
+      if (arcHeight(Math.max(0, previousJump - seconds * crossing)) >= JUMP_CLEARANCE[obstacle.type]) {
+        this.feedback = "cleared";
+        continue;
+      }
       if (gap < width * 0.72 && this.speed > MAX_SPEED * 0.7) {
         this.reset();
         return;
@@ -201,10 +226,11 @@ export class RaceSimulation {
       this.checkpoints.push(next);
       this.feedback = "checkpoint";
     }
+    const previousLift = arcHeight(previousJump), lift = this.jumpHeight;
     for (let i = 0; i < COINS.length; i++) {
       const { at } = COINS[i];
       if (this.collected.has(i) || at < previous + 4 || at > this.progress + 13
-        || !sweptDeerHit(previous, previousLane, this.progress, this.lane, coinPoints[i])) continue;
+        || !sweptDeerHit(previous, previousLane, this.progress, this.lane, previousLift, lift, coinPoints[i])) continue;
       this.collected.add(i);
       this.coins++;
       this.feedback ??= "coin";
@@ -219,6 +245,7 @@ export class RaceSimulation {
     this.progress = CHECKPOINTS[this.checkpoints.length - 1] ?? 0;
     this.lane = 0;
     this.speed = 0;
+    this.jumpTime = 0;
     this.railTime = 0;
     this.recovery = 1.3;
     this.resets++;
@@ -226,7 +253,8 @@ export class RaceSimulation {
   }
 
   position(): Position {
-    return { progress: this.progress, lane: this.lane };
+    const jumpHeight = this.jumpHeight;
+    return { progress: this.progress, lane: this.lane, ...(jumpHeight > 0 && { jumpHeight }) };
   }
 
   report(elapsedMs: number): RaceReport {

@@ -169,11 +169,11 @@ export function createRaceWorld(canvas: HTMLCanvasElement, avatar: Avatar, oppon
     const ease = lastProgress < 0 || sim.progress + 5 < lastProgress ? 1 : Math.min(1, deltaSeconds * 16);
     lastProgress = sim.progress;
     lookHeading += Math.atan2(Math.sin(look - lookHeading), Math.cos(look - lookHeading)) * ease;
-    camera.position.set(position.x, position.y + DRIVER_HEIGHT + Math.sin(seconds * 10) * pace * 0.025, position.z);
+    camera.position.set(position.x, position.y + DRIVER_HEIGHT + sim.jumpHeight + Math.sin(seconds * 10) * pace * 0.025, position.z);
     // Ease the look direction without delaying the sleigh or rolling the horizon.
     camera.setTarget(target.set(
       camera.position.x + Math.sin(lookHeading) * 14,
-      ahead.y + 1.82,
+      ahead.y + 1.82 + sim.jumpHeight * 0.78,
       camera.position.z + Math.cos(lookHeading) * 14,
     ));
     cheer(sim.progress, seconds);
@@ -206,6 +206,8 @@ export function createRaceWorld(canvas: HTMLCanvasElement, avatar: Avatar, oppon
       const blend = remote.progress + 24 < remote.current.progress ? 1 : Math.min(1, deltaSeconds * 7);
       remote.current.progress += (remote.progress - remote.current.progress) * blend;
       remote.current.lane += (remote.lane - remote.current.lane) * blend;
+      const currentLift = remote.current.jumpHeight ?? 0;
+      remote.current.jumpHeight = currentLift + ((remote.jumpHeight ?? 0) - currentLift) * blend;
       model.animate(remote.current, seconds, remote.progress === 0 ? 0 : 0.82);
     }
     scene.render();
@@ -215,11 +217,11 @@ export function createRaceWorld(canvas: HTMLCanvasElement, avatar: Avatar, oppon
     engine,
     draw,
     updateRemotes(positions: (Position & { id: string })[]) {
-      positions.forEach(({ id, progress, lane }) => {
+      positions.forEach(({ id, progress, lane, jumpHeight }) => {
         const model = guests.get(id);
         if (!model) return;
         const previous = remotes.get(id);
-        remotes.set(id, { progress, lane, current: previous?.current ?? { progress, lane } });
+        remotes.set(id, { progress, lane, jumpHeight, current: previous?.current ?? { progress, lane, jumpHeight } });
       });
     },
     dispose() { engine.dispose(); },

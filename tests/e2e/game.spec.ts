@@ -66,6 +66,35 @@ test("solo mountain descent earns coins and exports the purchased tree design", 
   expect(errors).toEqual([]);
 });
 
+test("jump responds to the on-screen button and audio starts only after input", async ({ page }) => {
+  await page.addInitScript(() => {
+    const events: number[] = [];
+    Object.assign(window, { raceAudioEvents: events });
+    const create = AudioContext.prototype.createOscillator;
+    AudioContext.prototype.createOscillator = function () {
+      events.push(this.currentTime);
+      return create.call(this);
+    };
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Let's play" }).click();
+  await page.getByRole("button", { name: /Solo Time Trial/ }).click();
+  const jump = page.getByRole("button", { name: /^Jump/ });
+  await expect(jump).toBeDisabled();
+  const audioEvents = () => page.evaluate(() => (window as Window & { raceAudioEvents: number[] }).raceAudioEvents.length);
+  expect(await audioEvents()).toBe(0);
+  await expect(jump).toBeEnabled();
+  await jump.tap();
+  await expect(page.getByRole("button", { name: "Sound: on" })).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(audioEvents).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Sound: on" }).click();
+  await expect(page.getByRole("button", { name: "Sound: off" })).toHaveAttribute("aria-pressed", "false");
+  const mutedAt = await audioEvents();
+  await page.keyboard.press("ArrowUp");
+  await page.getByRole("button", { name: "Leave race" }).click();
+  expect(await audioEvents()).toBe(mutedAt);
+});
+
 test("four independent players share a heat, finish order and host-started final", async ({ playwright, baseURL }) => {
   const players: Profile[] = ["Fig", "Ivy", "Berry", "Holly"].map((name) => ({ token: randomUUID(), name, avatar: "rudolph" }));
   const clients = await Promise.all(players.map(() => playwright.request.newContext({ baseURL })));
@@ -89,9 +118,10 @@ test("four independent players share a heat, finish order and host-started final
     expect(joined.map(({ room }) => room.id)).toEqual(Array(4).fill(heat.id));
     expect(joined.map(({ room }) => room.startAt)).toEqual(Array(4).fill(heat.startAt));
     await new Promise((resolve) => setTimeout(resolve, Math.max(0, heat.startAt + 200 - Date.now())));
-    await Promise.all(sessions.map(({ send }, i) => send({ action: "position", roomId: heat.id, position: { progress: 4, lane: i } })));
-    const { positions } = await sessions[0].send<{ positions: unknown[] }>({ action: "position", roomId: heat.id, position: { progress: 6, lane: 0 } });
+    await Promise.all(sessions.map(({ send }, i) => send({ action: "position", roomId: heat.id, position: { progress: 4, lane: i, ...(i === 1 && { jumpHeight: 1.25 }) } })));
+    const { positions } = await sessions[0].send<{ positions: { jumpHeight?: number }[] }>({ action: "position", roomId: heat.id, position: { progress: 6, lane: 0 } });
     expect(positions).toHaveLength(3);
+    expect(positions).toContainEqual(expect.objectContaining({ jumpHeight: 1.25 }));
     await new Promise((resolve) => setTimeout(resolve, Math.max(0, heat.startAt + 36_000 - Date.now())));
     await Promise.all(sessions.map(({ send }, i) => send({ action: "finish", roomId: heat.id, report: report(i) })));
     const settled = await Promise.all(sessions.map(({ send }) => send<{ room: Room }>({ action: "room", roomId: heat.id })));

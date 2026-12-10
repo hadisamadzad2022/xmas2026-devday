@@ -52,7 +52,7 @@ export type CupEntry = {
   achievedAt: number;
 };
 export type Boards = { solo: SoloEntry[]; cup: CupEntry[]; phase: "qualifying" | "final-lobby" | "final" | "closed"; champion: Racer | null };
-export type Position = { progress: number; lane: number };
+export type Position = { progress: number; lane: number; jumpHeight?: number };
 
 export const CHECKPOINTS = [92, 181, 282, 379, 476, 565];
 export const RACE_LIMIT_MS = 65_000;

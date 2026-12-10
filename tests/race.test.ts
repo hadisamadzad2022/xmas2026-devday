@@ -55,6 +55,34 @@ describe("Frostpine Descent", () => {
     expect(hard.checkpoints).toEqual([0]);
   });
 
+  it("clears a log with a timed jump and does not allow a second jump in mid-air", () => {
+    const sim = new RaceSimulation();
+    sim.progress = 42;
+    sim.lane = -1.2;
+    sim.speed = 18;
+    expect(sim.jump()).toBe(true);
+    runUntil(sim, () => sim.progress >= 48, 0, 1);
+    expect(sim.feedback).toBe("cleared");
+    expect(sim.resets).toBe(0);
+    expect(sim.position().jumpHeight).toBeGreaterThan(0.84);
+    expect(sim.jump()).toBe(false);
+    runUntil(sim, () => sim.jumpHeight === 0, 0, 1);
+    expect(sim.jump()).toBe(true);
+  });
+
+  it("does not clear a tree or a log when the jump starts too late", () => {
+    for (const [progress, lane] of [[75, 4.5], [47.9, -1.2]]) {
+      const sim = new RaceSimulation();
+      sim.progress = progress;
+      sim.lane = lane;
+      sim.speed = 18;
+      sim.jump();
+      runUntil(sim, () => sim.resets > 0, 0, 1);
+      expect(sim.resets).toBe(1);
+      expect(sim.position()).toEqual({ progress: 0, lane: 0 });
+    }
+  });
+
   it("contains the sleigh at the guardrail and resets after a sustained scrape", () => {
     const sim = new RaceSimulation();
     sim.lane = MAX_LANE - 0.05;

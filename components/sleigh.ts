@@ -9,7 +9,7 @@ import type { StandardMaterial } from "@babylonjs/core/Materials/standardMateria
 import { REINDEER, pointAt, reindeerAt } from "@/lib/track";
 import { box, gift, sphere, surface } from "./models";
 
-type Frame = { progress: number; lane: number };
+type Frame = { progress: number; lane: number; jumpHeight?: number };
 export const DRIVER_HEIGHT = 2.82;
 
 function cylinder(scene: Scene, material: StandardMaterial, bottom: number, top: number, parent?: TransformNode) {
@@ -197,8 +197,8 @@ export function makeTeam(scene: Scene, palette: Palette, accent: StandardMateria
     model: runningDeer(scene, palette, accent, i),
     reins: [-1, 1].map(() => [cylinder(scene, palette.rein, 0.032, 0.032), cylinder(scene, palette.rein, 0.032, 0.032)]),
   }));
-  function move(root: TransformNode, progress: number, lane: number, at = pointAt(progress, lane)) {
-    root.position.set(at.x, at.y + 0.055, at.z);
+  function move(root: TransformNode, progress: number, lane: number, lift: number, at = pointAt(progress, lane)) {
+    root.position.set(at.x, at.y + 0.055 + lift, at.z);
     const ahead = pointAt(progress + 2, lane), behind = pointAt(progress - 2, lane);
     root.rotation.set(Math.atan2(behind.y - ahead.y, 4), at.rotation, 0);
     root.computeWorldMatrix(true);
@@ -214,7 +214,8 @@ export function makeTeam(scene: Scene, palette: Palette, accent: StandardMateria
       }
     },
     animate(frame: Frame, t: number, pace: number, steer = 0) {
-      const at = move(sleigh.root, frame.progress, frame.lane);
+      const lift = frame.jumpHeight ?? 0;
+      const at = move(sleigh.root, frame.progress, frame.lane, lift);
       if (driver) {
         sleigh.hand.position.copyFrom(sleigh.handRest);
         sleigh.hand.position.x += steer * 0.2;
@@ -224,8 +225,8 @@ export function makeTeam(scene: Scene, palette: Palette, accent: StandardMateria
       sleigh.hand.computeWorldMatrix(true);
       const grip = sleigh.hand.getAbsolutePosition();
       for (const { slot, model, reins } of team) {
-        move(model.root, frame.progress + slot.lead, frame.lane + slot.offset, reindeerAt(frame.progress, frame.lane, slot));
-        model.run(t, pace);
+        move(model.root, frame.progress + slot.lead, frame.lane + slot.offset, lift, reindeerAt(frame.progress, frame.lane, slot));
+        model.run(t, lift > 0 ? pace * 0.18 : pace);
         model.hitch.computeWorldMatrix(true);
         const bridle = model.hitch.getAbsolutePosition();
         reins.forEach(([first, second], i) => {

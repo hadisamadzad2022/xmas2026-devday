@@ -3,7 +3,7 @@ import { z } from "zod";
 import { activeHeat, announceFinal, boardsFor, joinQueue, recordSolo, roomFor, startFinal, submitHeat, tick } from "@/lib/event";
 import { changeEvent, getEventStore } from "@/lib/event-store";
 import { CHECKPOINTS, COURSE_ID, RACE_LIMIT_MS, type Racer } from "@/lib/game";
-import { COINS, LENGTH, MAX_LANE } from "@/lib/track";
+import { COINS, LENGTH, MAX_JUMP_HEIGHT, MAX_LANE } from "@/lib/track";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,7 +27,11 @@ const actions = z.discriminatedUnion("action", [
   z.object({ action: z.literal("finish"), profile: profileSchema, roomId: z.uuid(), report: reports }),
   z.object({
     action: z.literal("position"), profile: profileSchema, roomId: z.uuid(),
-    position: z.object({ progress: z.number().min(0).max(LENGTH), lane: z.number().min(-MAX_LANE).max(MAX_LANE) }),
+    position: z.object({
+      progress: z.number().min(0).max(LENGTH),
+      lane: z.number().min(-MAX_LANE).max(MAX_LANE),
+      jumpHeight: z.number().min(0).max(MAX_JUMP_HEIGHT).optional(),
+    }),
   }),
   z.object({ action: z.enum(["cutoff", "start-final"]) }),
 ]);
